@@ -75,12 +75,12 @@ const ProveedoresForm = ({ onClose, onSave, proveedor = null }) => {
     // Remover guiones para validar la longitud de solo dígitos
     const soloDigitos = nit.replace(/-/g, '');
     
-    if (soloDigitos.length < 6) {
-        return "El NIT debe tener al menos 6 dígitos";
+    if (soloDigitos.length < 5) {
+        return "El NIT debe tener al menos 5 dígitos";
     }
     
-    if (soloDigitos.length > 15) {
-        return "El NIT no puede tener más de 15 dígitos";
+    if (soloDigitos.length > 12) {
+        return "El NIT no puede tener más de 12 dígitos";
     }
     
     if (/--/.test(nit) || nit.startsWith('-') || nit.endsWith('-')) {
@@ -131,7 +131,7 @@ const ProveedoresForm = ({ onClose, onSave, proveedor = null }) => {
         }
         
         if (telefono.length < 7) return "El teléfono debe tener al menos 7 dígitos";
-        if (telefono.length > 15) return "El teléfono no puede exceder 15 caracteres";
+        if (telefono.length > 10) return "El teléfono no puede exceder 10 caracteres";
 
         return "";
     };

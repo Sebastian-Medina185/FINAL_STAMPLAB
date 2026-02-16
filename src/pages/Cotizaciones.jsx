@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { FaEye, FaCheck, FaTimes, FaSearch, FaPlus, FaDollarSign, FaImage, FaExchangeAlt } from "react-icons/fa";
+import { FaEye, FaCheck, FaTimes, FaSearch, FaPlus, FaDollarSign, FaImage, FaExchangeAlt, FaBan } from "react-icons/fa";
 import Swal from "sweetalert2";
-import { getCotizaciones, updateCotizacion, getCotizacionById } from "../Services/api-cotizaciones/cotizaciones";
+import { getCotizaciones, updateCotizacion, getCotizacionById, cancelarCotizacion } from "../Services/api-cotizaciones/cotizaciones";
 import axios from "axios";
-import ModalFormularioCotizacion from './formularios_dash/FormularioCotizacion';
+import FormularioCotizacion from './formularios_dash/FormularioCotizacion';
 
 const Cotizaciones = () => {
   const [cotizaciones, setCotizaciones] = useState([]);
@@ -16,6 +16,8 @@ const Cotizaciones = () => {
   const [imagenModal, setImagenModal] = useState(null);
   const [mostrarImagenModal, setMostrarImagenModal] = useState(false);
 
+  const [modalKey, setModalKey] = useState(0);
+
   useEffect(() => {
     cargarCotizaciones();
   }, []);
@@ -25,7 +27,21 @@ const Cotizaciones = () => {
     try {
       const response = await getCotizaciones();
       const data = Array.isArray(response) ? response : (response?.datos || []);
-      setCotizaciones(data);
+
+      // EXCLUIR COTIZACIONES PROCESADAS (EstadoID = 14)
+      const noProcesadas = data.filter(c => {
+        const estadoID = c.EstadoID || c.estado?.EstadoID;
+        const estadoNombre = c.estado?.Nombre || mapeoEstados[estadoID];
+
+        // Doble validación: por ID y por nombre
+        return estadoID !== 14 && estadoNombre !== "Procesada";
+      });
+
+      console.log(`Total cotizaciones: ${data.length}`);
+      console.log(`Cotizaciones activas: ${noProcesadas.length}`);
+      console.log(`Procesadas (ocultas): ${data.length - noProcesadas.length}`);
+
+      setCotizaciones(noProcesadas);
     } catch (error) {
       console.error("Error al cargar cotizaciones:", error);
       Swal.fire("Error", "No se pudieron cargar las cotizaciones", "error");
@@ -34,24 +50,42 @@ const Cotizaciones = () => {
     }
   };
 
+  // SOLUCIÓN: Función única que cierra Y actualiza
+  const handleCerrarFormulario = async () => {
+    setMostrarFormulario(false);
+    setModalKey(prev => prev + 1);
+    await cargarCotizaciones();
+  };
+
+  const handleCerrarDetalle = async () => {
+    setMostrarDetalle(false);
+    setCotizacionSeleccionada(null);
+    await cargarCotizaciones();
+  };
+
   const mapeoEstados = {
     1: "Pendiente",
     2: "Aprobada",
-    3: "Rechazada",
+    3: "Cancelada",
     14: "Procesada"
   };
 
   const cotizacionesFiltradas = cotizaciones.filter(c => {
-    const matchBusqueda =
-      c.CotizacionID?.toString().includes(busqueda) ||
-      c.usuario?.Nombre?.toLowerCase().includes(busqueda.toLowerCase()) ||
-      c.usuario?.DocumentoID?.toString().includes(busqueda);
-
     const estadoNombre =
       c.estado?.Nombre ||
       mapeoEstados[c.EstadoID] ||
       mapeoEstados[c.estado?.EstadoID] ||
       "Pendiente";
+
+    // NUNCA mostrar procesadas, incluso si el usuario selecciona "Todos"
+    if (estadoNombre === "Procesada") {
+      return false;
+    }
+
+    const matchBusqueda =
+      c.CotizacionID?.toString().includes(busqueda) ||
+      c.usuario?.Nombre?.toLowerCase().includes(busqueda.toLowerCase()) ||
+      c.usuario?.DocumentoID?.toString().includes(busqueda);
 
     const matchEstado = filtroEstado === "Todos" || estadoNombre === filtroEstado;
 
@@ -68,26 +102,178 @@ const Cotizaciones = () => {
     }
   };
 
-  const handleCerrarModales = () => {
-    setMostrarDetalle(false);
-    setMostrarFormulario(false);
-    setCotizacionSeleccionada(null);
-    cargarCotizaciones();
+  const handleCancelarCotizacion = async (cotizacion) => {
+    const estadoNombre = cotizacion.estado?.Nombre || mapeoEstados[cotizacion.EstadoID] || "Pendiente";
+
+    const result = await Swal.fire({
+      title: '¿Cancelar esta cotización?',
+      html: `
+        <p><strong>Cotización #${cotizacion.CotizacionID}</strong></p>
+        <p>Cliente: ${cotizacion.usuario?.Nombre || 'N/A'}</p>
+        <p>Estado actual: <strong>${estadoNombre}</strong></p>
+        <hr style="margin: 15px 0;">
+        ${estadoNombre === "Aprobada" ?
+          '<p class="text-warning" style="background-color: #fff3cd; padding: 10px; border-radius: 6px;">⚠️ Esta cotización está aprobada. Si tenía stock reservado, será devuelto.</p>' :
+          '<p class="text-muted" style="font-size: 0.9rem;">Esta acción marcará la cotización como cancelada.</p>'
+        }
+      `,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#d33',
+      cancelButtonColor: '#6c757d',
+      confirmButtonText: 'Sí, cancelar',
+      cancelButtonText: 'No, mantener'
+    });
+
+    if (result.isConfirmed) {
+      try {
+        setCargando(true);
+        const response = await cancelarCotizacion(cotizacion.CotizacionID);
+
+        await Swal.fire({
+          icon: 'success',
+          title: '¡Cotización cancelada!',
+          html: `
+            <div style="text-align: left; padding: 10px;">
+              <p>La cotización <strong>#${cotizacion.CotizacionID}</strong> ha sido cancelada exitosamente</p>
+              <hr style="margin: 10px 0;">
+              ${response.stockDevuelto ?
+              '<p class="text-success" style="background-color: #d4edda; padding: 10px; border-radius: 6px;">✓ Stock devuelto al inventario</p>' :
+              '<p class="text-muted" style="font-size: 0.9rem;">No había stock reservado que devolver</p>'
+            }
+              ${response.detallesCancelados && response.detallesCancelados.length > 0 ? `
+                <div style="margin-top: 15px;">
+                  <strong>Productos cancelados:</strong>
+                  <ul style="margin-top: 10px;">
+                    ${response.detallesCancelados.map(d => `
+                      <li style="margin-bottom: 5px;">
+                        ${d.producto} - ${d.cantidad} unidad(es)
+                        ${d.traePrenda ? '<span style="background-color: #17a2b8; color: white; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; margin-left: 5px;">Prenda propia</span>' : ''}
+                      </li>
+                    `).join('')}
+                  </ul>
+                </div>
+              ` : ''}
+            </div>
+          `,
+          confirmButtonText: 'Entendido',
+          confirmButtonColor: '#28a745'
+        });
+
+        cargarCotizaciones();
+      } catch (error) {
+        console.error('Error al cancelar:', error);
+        Swal.fire({
+          icon: 'error',
+          title: 'Error al cancelar',
+          text: error.response?.data?.message || error.message || 'Error desconocido',
+          confirmButtonColor: '#d33'
+        });
+      } finally {
+        setCargando(false);
+      }
+    }
   };
 
   const handleCambiarEstado = async (cotizacionID, nuevoEstado) => {
-    const estadoID = nuevoEstado === "Aprobada" ? 2 : nuevoEstado === "Rechazada" ? 3 : 1;
+    // SI VA A APROBAR, VALIDAR COSTOS PRIMERO
+    if (nuevoEstado === "Aprobada") {
+      const validacion = await validarCostosTecnicas(cotizacionID);
+
+      if (!validacion.valido) {
+        let mensajeDetallado = validacion.mensaje;
+
+        if (validacion.tecnicasSinCosto && validacion.tecnicasSinCosto.length > 0) {
+          mensajeDetallado += "\n\nTécnicas sin costo:";
+          validacion.tecnicasSinCosto.forEach((t, idx) => {
+            mensajeDetallado += `\n${idx + 1}. ${t.nombre} (${t.parte})`;
+          });
+        }
+
+        await Swal.fire({
+          icon: "warning",
+          title: "No se puede aprobar",
+          html: `
+          <p>${validacion.mensaje}</p>
+          ${validacion.tecnicasSinCosto && validacion.tecnicasSinCosto.length > 0 ? `
+            <div style="text-align: left; margin-top: 15px; padding: 10px; background-color: #fff3cd; border-radius: 6px;">
+              <strong>Técnicas sin costo:</strong>
+              <ul style="margin-top: 10px;">
+                ${validacion.tecnicasSinCosto.map(t =>
+            `<li>${t.nombre} en ${t.parte}</li>`
+          ).join('')}
+              </ul>
+            </div>
+          ` : ''}
+          <p style="margin-top: 15px; color: #666; font-size: 0.9rem;">
+            Por favor, asigna el costo de todas las técnicas antes de aprobar la cotización.
+          </p>
+        `,
+          confirmButtonText: "Entendido",
+          confirmButtonColor: "#ffc107"
+        });
+        return;
+      }
+    }
+
+    // Si pasó la validación (o no es aprobación), continuar normal
+    const estadoID = nuevoEstado === "Aprobada" ? 2 : nuevoEstado === "Cancelada" ? 3 : 1;
+
     try {
       await updateCotizacion(cotizacionID, { EstadoID: estadoID });
-      Swal.fire({
+
+      await Swal.fire({
         icon: "success",
-        title: "Estado actualizado",
+        title: nuevoEstado === "Aprobada" ? "¡Cotización aprobada!" : "Estado actualizado",
+        text: nuevoEstado === "Aprobada"
+          ? "Ahora puedes convertirla a venta"
+          : `Estado cambiado a ${nuevoEstado}`,
         timer: 1500,
         showConfirmButton: false
       });
+
       cargarCotizaciones();
     } catch (error) {
       Swal.fire("Error", "No se pudo actualizar el estado", "error");
+    }
+  };
+
+  const validarCostosTecnicas = async (cotizacionID) => {
+    try {
+      const response = await getCotizacionById(cotizacionID);
+
+      // Verificar si hay técnicas
+      const todasLasTecnicas = response.detalles?.flatMap(d => d.tecnicas || []) || [];
+
+      if (todasLasTecnicas.length === 0) {
+        // Si no hay técnicas, puede aprobar sin problema
+        return { valido: true };
+      }
+
+      // Verificar si TODAS las técnicas tienen costo asignado
+      const tecnicasSinCosto = todasLasTecnicas.filter(t =>
+        !t.CostoTecnica || parseFloat(t.CostoTecnica) === 0
+      );
+
+      if (tecnicasSinCosto.length > 0) {
+        return {
+          valido: false,
+          mensaje: `Hay ${tecnicasSinCosto.length} técnica(s) sin costo asignado`,
+          tecnicasSinCosto: tecnicasSinCosto.map(t => ({
+            nombre: t.tecnica?.Nombre || "Técnica",
+            parte: t.parte?.Nombre || "N/A"
+          }))
+        };
+      }
+
+      return { valido: true };
+
+    } catch (error) {
+      console.error("Error validando costos:", error);
+      return {
+        valido: false,
+        mensaje: "Error al validar los costos de las técnicas"
+      };
     }
   };
 
@@ -96,14 +282,15 @@ const Cotizaciones = () => {
     const result = await Swal.fire({
       title: '¿Convertir cotización a venta?',
       html: `
-            <p>Esta acción:</p>
-            <ul style="text-align: left;">
-                <li>Creará una venta pendiente</li>
-                <li>Descontará el stock de los productos</li>
-                <li>Marcará la cotización como <strong>Procesada</strong></li>
-            </ul>
-            <p><strong>¿Deseas continuar?</strong></p>
-        `,
+      <p>Esta acción:</p>
+      <ul style="text-align: left;">
+        <li>Creará una venta pendiente</li>
+        <li>Descontará el stock de los productos</li>
+        <li>Marcará la cotización como <strong>Procesada</strong></li>
+        <li style="color: #17a2b8;">La cotización desaparecerá de esta lista</li>
+      </ul>
+      <p><strong>¿Deseas continuar?</strong></p>
+    `,
       icon: 'question',
       showCancelButton: true,
       confirmButtonText: 'Sí, convertir',
@@ -122,22 +309,25 @@ const Cotizaciones = () => {
           icon: 'success',
           title: '¡Conversión exitosa!',
           html: `
-                    <div style="text-align: left; padding: 10px;">
-                        <p>La cotización se ha convertido en venta</p>
-                        <hr style="margin: 10px 0;">
-                        <p><strong>Venta ID:</strong> #${response.data.venta.VentaID}</p>
-                        <p><strong>Estado:</strong> <span style="color: #17a2b8; font-weight: 600;">Procesada</span></p>
-                        <p><strong>Total:</strong> $${(response.data.venta.Total || 0).toLocaleString()}</p>
-                        <hr style="margin: 10px 0;">
-                        <p class="text-muted" style="font-size: 0.9rem;">
-                            El stock ha sido descontado automáticamente
-                        </p>
-                    </div>
-                `,
-          confirmButtonText: 'Entendido',
+          <div style="text-align: left; padding: 10px;">
+            <p>La cotización se ha convertido en venta</p>
+            <hr style="margin: 10px 0;">
+            <p><strong>Venta ID:</strong> #${response.data.venta.VentaID}</p>
+            <p><strong>Total:</strong> $${(response.data.venta.Total || 0).toLocaleString()}</p>
+            <hr style="margin: 10px 0;">
+            <p class="text-muted" style="font-size: 0.9rem;">
+              Esta cotización ya no aparecerá en la lista de cotizaciones activas
+            </p>
+            <p class="text-muted" style="font-size: 0.9rem;">
+              ✓ El stock ha sido descontado automáticamente
+            </p>
+          </div>
+        `,
+          confirmButtonText: 'OK',
           confirmButtonColor: '#28a745'
         });
 
+        // Recargar lista (automáticamente excluirá las procesadas)
         cargarCotizaciones();
       } catch (error) {
         console.error('Error al convertir:', error);
@@ -165,7 +355,7 @@ const Cotizaciones = () => {
     const mapeoEstados = {
       1: "Pendiente",
       2: "Aprobada",
-      3: "Rechazada",
+      3: "Cancelada",
       14: "Procesada"
     };
 
@@ -178,7 +368,7 @@ const Cotizaciones = () => {
     const estilos = {
       Pendiente: { bg: "#ffc107", color: "#000" },
       Aprobada: { bg: "#28a745", color: "#fff" },
-      Rechazada: { bg: "#dc3545", color: "#fff" },
+      Cancelada: { bg: "#dc3545", color: "#fff" },
       Procesada: { bg: "#17a2b8", color: "#fff" }
     };
 
@@ -198,7 +388,6 @@ const Cotizaciones = () => {
     );
   };
 
-
   const formatearFecha = (fecha) => {
     return new Date(fecha).toLocaleDateString('es-CO', {
       year: 'numeric',
@@ -211,14 +400,30 @@ const Cotizaciones = () => {
 
   const obtenerPrimerProducto = (detalles) => {
     if (!Array.isArray(detalles) || detalles.length === 0) {
-      return { Nombre: "Sin producto", ImagenProducto: "https://via.placeholder.com/45", Cantidad: 0 };
+      return {
+        Nombre: "Sin producto",
+        ImagenProducto: "https://via.placeholder.com/45",
+        Cantidad: 0
+      };
     }
+
     const primerDetalle = detalles[0];
+
+    if (primerDetalle.TraePrenda) {
+      return {
+        Nombre: "Prenda llevada por el cliente",
+        ImagenProducto: "https://via.placeholder.com/45?text=Prenda+Propia",
+        Cantidad: primerDetalle.Cantidad || 0,
+        esPrendaPropia: true
+      };
+    }
+
     const producto = primerDetalle.producto || {};
     return {
       Nombre: producto.Nombre || "Producto",
       ImagenProducto: producto.ImagenProducto || "https://via.placeholder.com/45",
-      Cantidad: primerDetalle.Cantidad || 0
+      Cantidad: primerDetalle.Cantidad || 0,
+      esPrendaPropia: false
     };
   };
 
@@ -255,14 +460,18 @@ const Cotizaciones = () => {
         {mostrarDetalle && cotizacionSeleccionada && (
           <ModalDetalleCotizacion
             cotizacion={cotizacionSeleccionada}
-            onClose={handleCerrarModales}
+            onClose={handleCerrarDetalle}
             onActualizar={cargarCotizaciones}
             onConvertirAVenta={handleConvertirAVenta}
           />
         )}
 
+        {/* SOLUCIÓN: Pasar la función combinada que cierra Y actualiza */}
         {mostrarFormulario && (
-          <ModalFormularioCotizacion onClose={handleCerrarModales} onActualizar={cargarCotizaciones} />
+          <FormularioCotizacion
+            key={modalKey}
+            onClose={handleCerrarFormulario}
+          />
         )}
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px' }}>
@@ -271,12 +480,12 @@ const Cotizaciones = () => {
           </h1>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <button onClick={() => setMostrarFormulario(true)} style={{
-              backgroundColor: '#28a745', color: 'white', border: 'none',
+              backgroundColor: '#1976d2', color: 'white', border: 'none',
               padding: '10px 20px', borderRadius: '6px', fontSize: '0.9rem',
               fontWeight: '600', cursor: 'pointer', display: 'flex',
               alignItems: 'center', gap: '8px'
             }}>
-              <FaPlus /> Nueva Cotización
+              <FaPlus /> Agregar Cotización
             </button>
             <span style={{
               backgroundColor: '#ffc107', color: '#000', padding: '8px 15px',
@@ -294,8 +503,7 @@ const Cotizaciones = () => {
             <option value="Todos">Todos los estados</option>
             <option value="Pendiente">Pendiente</option>
             <option value="Aprobada">Aprobada</option>
-            <option value="Rechazada">Rechazada</option>
-            <option value="Procesada">Procesada</option>
+            <option value="Cancelada">Cancelada</option>
           </select>
 
           <div style={{ position: 'relative', maxWidth: '350px', flex: 1 }}>
@@ -379,7 +587,7 @@ const Cotizaciones = () => {
                               fontSize: '0.8rem', fontWeight: '600',
                               display: 'inline-flex', alignItems: 'center', gap: '4px'
                             }}>
-                              <FaEye /> Detalle
+                              <FaEye />
                             </button>
 
                             {estadoNombre === "Pendiente" && (
@@ -390,41 +598,52 @@ const Cotizaciones = () => {
                                   fontSize: '0.8rem', fontWeight: '600',
                                   display: 'inline-flex', alignItems: 'center', gap: '4px'
                                 }}>
-                                  <FaCheck /> Aprobar
+                                  <FaCheck />
                                 </button>
-                                <button onClick={() => handleCambiarEstado(cot.CotizacionID, "Rechazada")} style={{
+
+                                <button onClick={() => handleCancelarCotizacion(cot)} style={{
                                   padding: '6px 12px', backgroundColor: '#dc3545', color: 'white',
                                   border: 'none', borderRadius: '4px', cursor: 'pointer',
                                   fontSize: '0.8rem', fontWeight: '600',
                                   display: 'inline-flex', alignItems: 'center', gap: '4px'
                                 }}>
-                                  <FaTimes /> Rechazar
+                                  <FaBan />
                                 </button>
                               </>
                             )}
 
                             {estadoNombre === "Aprobada" && (
-                              <button onClick={() => handleConvertirAVenta(cot.CotizacionID)} style={{
-                                padding: '6px 12px', backgroundColor: '#17a2b8', color: 'white',
-                                border: 'none', borderRadius: '4px', cursor: 'pointer',
-                                fontSize: '0.8rem', fontWeight: '600',
-                                display: 'inline-flex', alignItems: 'center', gap: '4px'
-                              }}>
-                                <FaExchangeAlt /> Convertir
-                              </button>
+                              <>
+                                <button onClick={() => handleConvertirAVenta(cot.CotizacionID)} style={{
+                                  padding: '6px 12px', backgroundColor: '#17a2b8', color: 'white',
+                                  border: 'none', borderRadius: '4px', cursor: 'pointer',
+                                  fontSize: '0.8rem', fontWeight: '600',
+                                  display: 'inline-flex', alignItems: 'center', gap: '4px'
+                                }}>
+                                  <FaExchangeAlt /> Convertir
+                                </button>
+
+                                <button onClick={() => handleCancelarCotizacion(cot)} style={{
+                                  padding: '6px 12px', backgroundColor: '#ffc107', color: '#000',
+                                  border: 'none', borderRadius: '4px', cursor: 'pointer',
+                                  fontSize: '0.8rem', fontWeight: '600',
+                                  display: 'inline-flex', alignItems: 'center', gap: '4px'
+                                }}>
+                                  <FaBan /> Cancelar
+                                </button>
+                              </>
                             )}
 
-                            {/* MOSTRAR INDICADOR CUANDO ESTÁ PROCESADA */}
-                            {estadoNombre === "Procesada" && (
+                            {estadoNombre === "Cancelada" && (
                               <span style={{
                                 padding: '6px 12px',
-                                backgroundColor: '#e7f3f5',
-                                color: '#17a2b8',
+                                backgroundColor: '#f8d7da',
+                                color: '#721c24',
                                 borderRadius: '4px',
                                 fontSize: '0.8rem',
                                 fontWeight: '600'
                               }}>
-                                Ya convertida a venta
+                                Cancelada
                               </span>
                             )}
                           </div>
@@ -442,14 +661,12 @@ const Cotizaciones = () => {
   );
 };
 
-// MODAL DETALLE (actualizado con botón convertir)
+// MODAL DETALLE
 const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertirAVenta }) => {
-
-
   const handleAsignarCostoTecnica = async (tecnicaID) => {
     const estadoNombre = cotizacion.estado?.Nombre || "Pendiente";
 
-    if (estadoNombre === "Aprobada" || estadoNombre === "Rechazada" || estadoNombre === "Cancelada") {
+    if (estadoNombre === "Aprobada" || estadoNombre === "Cancelada" || estadoNombre === "Procesada") {
       Swal.fire({
         icon: "warning",
         title: "Acción no permitida",
@@ -482,9 +699,10 @@ const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertir
   };
 
   const estadoNombre = cotizacion.estado?.Nombre || "Pendiente";
-  const puedeEditarCostos = estadoNombre !== "Rechazada";
+  const puedeEditarCostos = estadoNombre === "Pendiente";
   const esAprobada = estadoNombre === "Aprobada";
   const esProcesada = estadoNombre === "Procesada";
+  const esCancelada = estadoNombre === "Cancelada";
 
   return (
     <div style={{
@@ -556,17 +774,16 @@ const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertir
             </div>
           </div>
 
-          {/* Resumen con botón convertir */}
-          {/* ✅ ACTUALIZAR RESUMEN PARA INCLUIR PROCESADA */}
+          {/* Resumen con estado actualizado */}
           <div style={{
             backgroundColor:
-              estadoNombre === "Aprobada" ? '#d4edda' :
-                estadoNombre === "Rechazada" ? '#f8d7da' :
-                  estadoNombre === "Procesada" ? '#d1ecf1' :
+              esAprobada ? '#d4edda' :
+                esCancelada ? '#f8d7da' :
+                  esProcesada ? '#d1ecf1' :
                     '#fff3cd',
-            border: `2px solid ${estadoNombre === "Aprobada" ? '#28a745' :
-              estadoNombre === "Rechazada" ? '#dc3545' :
-                estadoNombre === "Procesada" ? '#17a2b8' :
+            border: `2px solid ${esAprobada ? '#28a745' :
+              esCancelada ? '#dc3545' :
+                esProcesada ? '#17a2b8' :
                   '#ffc107'}`,
             padding: '20px', borderRadius: '8px', marginBottom: '25px',
             display: 'flex', justifyContent: 'space-between', alignItems: 'center'
@@ -576,9 +793,9 @@ const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertir
               <p style={{
                 margin: '5px 0 0 0', fontSize: '1.3rem', fontWeight: 'bold',
                 color:
-                  estadoNombre === "Aprobada" ? '#155724' :
-                    estadoNombre === "Rechazada" ? '#721c24' :
-                      estadoNombre === "Procesada" ? '#0c5460' :
+                  esAprobada ? '#155724' :
+                    esCancelada ? '#721c24' :
+                      esProcesada ? '#0c5460' :
                         '#856404'
               }}>{estadoNombre}</p>
 
@@ -609,6 +826,21 @@ const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertir
                   ✓ Esta cotización ya fue convertida a venta
                 </p>
               )}
+
+              {esCancelada && (
+                <p style={{
+                  marginTop: '10px',
+                  padding: '8px 12px',
+                  backgroundColor: '#f8d7da',
+                  color: '#721c24',
+                  borderRadius: '6px',
+                  fontSize: '0.85rem',
+                  fontWeight: '500',
+                  margin: '10px 0 0 0'
+                }}>
+                  Esta cotización fue cancelada
+                </p>
+              )}
             </div>
             <div style={{ textAlign: 'right' }}>
               <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: '500' }}>
@@ -624,41 +856,77 @@ const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertir
           <h5 style={{ color: '#333', marginBottom: '20px', fontWeight: 'bold' }}>
             Detalles de Productos
           </h5>
+
           {cotizacion.detalles && cotizacion.detalles.length > 0 ? (
             cotizacion.detalles.map((detalle, index) => (
               <div key={detalle.DetalleCotizacionID} style={{
-                border: '1px solid #ddd', borderRadius: '8px',
-                padding: '20px', marginBottom: '20px',
+                border: '1px solid #ddd',
+                borderRadius: '8px',
+                padding: '20px',
+                marginBottom: '20px',
                 backgroundColor: '#fafafa'
               }}>
-                <div style={{ display: 'flex', gap: '20px', marginBottom: '20px', alignItems: 'flex-start' }}>
-                  <img src={detalle.producto?.ImagenProducto || "https://via.placeholder.com/100"}
-                    alt={detalle.producto?.Nombre} style={{
-                      width: '100px', height: '100px', objectFit: 'cover',
-                      borderRadius: '8px', border: '1px solid #ddd'
-                    }} />
+                <div style={{
+                  display: 'flex',
+                  gap: '20px',
+                  marginBottom: '20px',
+                  alignItems: 'flex-start'
+                }}>
+                  <img
+                    src={
+                      detalle.TraePrenda
+                        ? "https://via.placeholder.com/100?text=Prenda+Propia"
+                        : (detalle.producto?.ImagenProducto || "https://via.placeholder.com/100")
+                    }
+                    alt={detalle.TraePrenda ? "Prenda propia" : detalle.producto?.Nombre}
+                    style={{
+                      width: '100px',
+                      height: '100px',
+                      objectFit: 'cover',
+                      borderRadius: '8px',
+                      border: '1px solid #ddd'
+                    }}
+                  />
+
                   <div style={{ flex: 1 }}>
-                    <h6 style={{ color: '#1976d2', fontWeight: 'bold', marginBottom: '10px' }}>
-                      Producto {index + 1}: {detalle.producto?.Nombre || "Sin nombre"}
+                    <h6 style={{
+                      color: '#1976d2',
+                      fontWeight: 'bold',
+                      marginBottom: '10px'
+                    }}>
+                      Producto {index + 1}:{" "}
+                      {detalle.TraePrenda
+                        ? "Prenda llevada por el cliente"
+                        : (detalle.producto?.Nombre || "Sin nombre")}
                     </h6>
+
+                    {detalle.TraePrenda && (
+                      <div style={{
+                        backgroundColor: '#fff3cd',
+                        padding: '10px',
+                        borderRadius: '6px',
+                        marginTop: '10px',
+                        border: '1px solid #ffc107'
+                      }}>
+                        <p style={{ margin: 0, color: '#856404', fontSize: '0.9rem' }}>
+                          <strong>Descripción de la prenda:</strong><br />
+                          {detalle.PrendaDescripcion || "Sin descripción"}
+                        </p>
+                      </div>
+                    )}
+
                     <p style={{ margin: '5px 0', color: '#555' }}>
                       <strong>Cantidad:</strong> {detalle.Cantidad} unidades
                     </p>
-                    {detalle.TraePrenda && (
-                      <p style={{ margin: '5px 0', color: '#555' }}>
-                        <strong>Prenda propia:</strong> {detalle.PrendaDescripcion || "Sí"}
-                      </p>
-                    )}
                   </div>
                 </div>
 
-                {/* Diseños */}
                 {detalle.tecnicas && detalle.tecnicas.length > 0 && (
                   <div style={{ marginTop: '15px', paddingTop: '15px', borderTop: '1px solid #ddd' }}>
                     <h6 style={{ fontWeight: 'bold', marginBottom: '15px', color: '#6f42c1' }}>
                       Diseños Aplicados ({detalle.tecnicas.length})
                     </h6>
-                    {detalle.tecnicas.map((tec, idx) => (
+                    {detalle.tecnicas.map((tec) => (
                       <div key={tec.CotizacionTecnicaID} style={{
                         backgroundColor: 'white', border: '1px solid #e0e0e0',
                         borderRadius: '6px', padding: '15px', marginBottom: '10px'
@@ -687,8 +955,10 @@ const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertir
                             <p style={{ margin: '0 0 10px 0', fontSize: '1.2rem', fontWeight: 'bold', color: '#28a745' }}>
                               ${(tec.CostoTecnica || 0).toLocaleString()}
                             </p>
-                            <button onClick={() => handleAsignarCostoTecnica(tec.CotizacionTecnicaID)}
-                              disabled={!puedeEditarCostos} style={{
+                            <button
+                              onClick={() => handleAsignarCostoTecnica(tec.CotizacionTecnicaID)}
+                              disabled={!puedeEditarCostos}
+                              style={{
                                 padding: '6px 12px',
                                 backgroundColor: puedeEditarCostos ? '#ffc107' : '#6c757d',
                                 color: puedeEditarCostos ? '#000' : '#fff',
@@ -696,7 +966,8 @@ const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertir
                                 cursor: puedeEditarCostos ? 'pointer' : 'not-allowed',
                                 fontSize: '0.8rem', fontWeight: '600',
                                 display: 'flex', alignItems: 'center', gap: '5px'
-                              }}>
+                              }}
+                            >
                               <FaDollarSign /> {puedeEditarCostos ? 'Asignar' : 'Bloqueado'}
                             </button>
                           </div>
@@ -706,19 +977,37 @@ const ModalDetalleCotizacion = ({ cotizacion, onClose, onActualizar, onConvertir
                   </div>
                 )}
 
-                {/* Tallas y Colores */}
-                {detalle.tallas && detalle.tallas.length > 0 && (
-                  <div style={{ marginTop: '10px', fontSize: '0.9rem' }}>
-                    <strong>Tallas:</strong> {detalle.tallas.map(t =>
-                      `${t.talla?.Nombre} (${t.Cantidad} - ${(t.talla?.Precio || 0).toLocaleString()})`
-                    ).join(', ')}
-                  </div>
-                )}
-                {detalle.colores && detalle.colores.length > 0 && (
-                  <div style={{ marginTop: '10px', fontSize: '0.9rem' }}>
-                    <strong>Colores:</strong> {detalle.colores.map(c =>
-                      `${c.color?.Nombre} (${c.Cantidad})`
-                    ).join(', ')}
+                {!detalle.TraePrenda && (
+                  <div style={{ marginTop: '15px', paddingTop: '15px', borderTop: '1px solid #ddd' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
+                      {detalle.tallas && detalle.tallas.length > 0 && (
+                        <div style={{ fontSize: '0.9rem' }}>
+                          <strong>Tallas:</strong> {detalle.tallas.map(t =>
+                            `${t.talla?.Nombre} (${t.Cantidad} - $${(t.talla?.Precio || 0).toLocaleString()})`
+                          ).join(', ')}
+                        </div>
+                      )}
+
+                      {detalle.colores && detalle.colores.length > 0 && (
+                        <div style={{ fontSize: '0.9rem' }}>
+                          <strong>Colores:</strong> {detalle.colores.map(c =>
+                            `${c.color?.Nombre} (${c.Cantidad})`
+                          ).join(', ')}
+                        </div>
+                      )}
+
+                      {detalle.insumos && detalle.insumos.length > 0 && (
+                        <div style={{ fontSize: '0.9rem' }}>
+                          <strong>Telas:</strong> {detalle.insumos.map(i => {
+                            const nombreTela = i.insumo?.Nombre || "Tela";
+                            const precioTela = i.insumo?.PrecioTela || 0;
+                            const cantidad = i.CantidadRequerida || detalle.Cantidad;
+
+                            return `${nombreTela} (+$${precioTela.toLocaleString()}) × ${cantidad}`;
+                          }).join(', ')}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

@@ -186,9 +186,7 @@ const Home = () => {
                 "DISEÑA TU ESTILO, ESTAMPA TU IDENTIDAD"
               </h3>
               <p className="mt-3">
-                Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed
-                molestie, neque non scelerisque ultricies, nisl dolor aliquet
-                lectus, vitae aliquet elit erat eget nisi.
+                “Cada estampado es una forma de expresar lo que <br></br>te hace diferente.”
               </p>
             </Col>
           </Row>

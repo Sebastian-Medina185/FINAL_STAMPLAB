@@ -15,6 +15,8 @@ import FooterComponent from "./footer";
 import { useNavigate } from "react-router-dom";
 import { getProductos } from "../../Services/api-productos/productos";
 import { getTallas } from "../../Services/api-productos/atributos";
+import Swal from "sweetalert2";
+
 
 const ProductosLanding = () => {
     const [search, setSearch] = useState("");
@@ -266,11 +268,25 @@ const ProductosLanding = () => {
 
                                                 <Button
                                                     className="btn btn-primary mt-2"
-                                                    onClick={() =>
-                                                        navigate("/formularioCompra", {
-                                                            state: { producto: p },
-                                                        })
-                                                    }
+                                                    onClick={() => {
+                                                        const usuarioStorage = localStorage.getItem("usuario");
+                                                        if (!usuarioStorage) {
+                                                            Swal.fire({
+                                                                icon: "warning",
+                                                                title: "Autenticación requerida",
+                                                                text: "Debes iniciar sesión para comprar productos",
+                                                                confirmButtonText: "Iniciar sesión"
+                                                            }).then((result) => {
+                                                                if (result.isConfirmed) {
+                                                                    navigate("/login");
+                                                                }
+                                                            });
+                                                        } else {
+                                                            navigate("/formularioCompra", {
+                                                                state: { producto: p },
+                                                            });
+                                                        }
+                                                    }}
                                                 >
                                                     Comprar Producto
                                                 </Button>

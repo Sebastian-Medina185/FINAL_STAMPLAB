@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { FaEye, FaSyncAlt } from "react-icons/fa";
+import { FaEye, FaSyncAlt, FaCreditCard, FaTruck } from "react-icons/fa";
 import { Modal, Form } from "react-bootstrap";
 import Swal from 'sweetalert2';
 import { getVentas, getVentaById, updateEstadoVenta } from "../Services/api-ventas/ventas";
@@ -362,6 +362,78 @@ const VentasPendientes = () => {
                                             </h5>
                                         </div>
                                     </div>
+
+
+                                    {/* 🆕 INFORMACIÓN DE PAGO */}
+                                    <div className="col-12">
+                                        <div className="p-3 rounded-3" style={{ backgroundColor: '#f8f9fa' }}>
+                                            <label className="text-muted mb-2 fs-6">Método de Pago</label>
+                                            {selectedVenta.MetodoPago === 'transferencia' ? (
+                                                <div>
+                                                    <div className="d-flex align-items-center gap-2 mb-2">
+                                                        <FaCreditCard className="text-primary" size={20} />
+                                                        <span className="badge bg-primary">Transferencia Bancaria</span>
+                                                    </div>
+                                                    {selectedVenta.FechaTransferencia && (
+                                                        <p className="mb-2 small">
+                                                            <strong>Fecha de transferencia:</strong> {formatearFecha(selectedVenta.FechaTransferencia)}
+                                                        </p>
+                                                    )}
+                                                    {selectedVenta.ComprobanteTransferencia && (
+                                                        <div className="mt-3">
+                                                            <p className="mb-2 small"><strong>Comprobante de pago:</strong></p>
+                                                            <div className="text-center">
+                                                                <img
+                                                                    src={selectedVenta.ComprobanteTransferencia}
+                                                                    alt="Comprobante de pago"
+                                                                    style={{
+                                                                        maxWidth: '300px',
+                                                                        maxHeight: '400px',
+                                                                        border: '2px solid #ddd',
+                                                                        borderRadius: '8px',
+                                                                        cursor: 'pointer',
+                                                                        boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+                                                                    }}
+                                                                    onClick={() => window.open(selectedVenta.ComprobanteTransferencia, '_blank')}
+                                                                />
+                                                                <p className="text-muted mt-2 small">
+                                                                    <i className="bi bi-zoom-in"></i> Haz clic para ampliar
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : selectedVenta.MetodoPago === 'contraentrega' ? (
+                                                <div>
+                                                    <div className="d-flex align-items-center gap-2 mb-3">
+                                                        <FaTruck className="text-success" size={20} />
+                                                        <span className="badge bg-success">Pago Contraentrega</span>
+                                                    </div>
+                                                    <div className="small" style={{
+                                                        backgroundColor: '#e7f3e7',
+                                                        padding: '12px',
+                                                        borderRadius: '6px',
+                                                        border: '1px solid #c3e6cb'
+                                                    }}>
+                                                        <p className="mb-2">
+                                                            <strong>Receptor:</strong> {selectedVenta.NombreReceptor}
+                                                        </p>
+                                                        <p className="mb-2">
+                                                            <strong>Teléfono:</strong> {selectedVenta.TelefonoEntrega}
+                                                        </p>
+                                                        <p className="mb-0">
+                                                            <strong>Dirección:</strong> {selectedVenta.DireccionEntrega}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="text-center py-3">
+                                                    <p className="text-muted mb-0">Método de pago no especificado</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
 
                                     <div className="col-12">
                                         <div className="p-3 rounded-3" style={{ backgroundColor: '#f8f9fa' }}>

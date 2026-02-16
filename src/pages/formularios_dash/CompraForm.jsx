@@ -9,19 +9,29 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
     // ==========================
     // ESTADOS DEL FORMULARIO
     // ==========================
+
+    const getFechaHoyLocal = () => {
+        const hoy = new Date();
+        const year = hoy.getFullYear();
+        const month = String(hoy.getMonth() + 1).padStart(2, "0");
+        const day = String(hoy.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+    };
+
+
     const [formData, setFormData] = useState({
         proveedorRefId: "",
-        fechaCompra: new Date().toISOString().split('T')[0]
+        fechaCompra: getFechaHoyLocal()
     });
 
     const [proveedores, setProveedores] = useState([]);
     const [insumos, setInsumos] = useState([]);
     const [detalles, setDetalles] = useState([]);
-    
+
     // Estado para el insumo seleccionado temporalmente
     const [insumoSeleccionado, setInsumoSeleccionado] = useState(null);
     const [cantidadInsumo, setCantidadInsumo] = useState(1);
-    
+
     // Modal
     const [showModalInsumo, setShowModalInsumo] = useState(false);
     const [busquedaInsumo, setBusquedaInsumo] = useState("");
@@ -33,23 +43,24 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
         { id: "Rechazada", nombre: "Rechazada" }
     ];
 
+
     // ==========================
     // CARGAR DATOS INICIALES
     // ==========================
     useEffect(() => {
         cargarProveedores();
         cargarInsumos();
-        
+
         // Cargar datos si estamos editando
         if (compra) {
             setFormData({
                 proveedorRefId: compra.ProveedorRefId?.toString() || "",
                 estadoId: compra.EstadoID || "Pendiente",
-                fechaCompra: compra.FechaCompra 
-                    ? new Date(compra.FechaCompra).toISOString().split('T')[0]
-                    : new Date().toISOString().split('T')[0]
+                fechaCompra: compra.FechaCompra
+                    ? compra.FechaCompra.split("T")[0]
+                    : getFechaHoyLocal()
             });
-            
+
             // Cargar los detalles existentes
             if (compra.detalles && compra.detalles.length > 0) {
                 const detallesFormateados = compra.detalles.map(detalle => ({
@@ -67,7 +78,7 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
     const cargarProveedores = async () => {
         try {
             const data = await getProveedores();
-            const proveedoresActivos = data.filter(p => 
+            const proveedoresActivos = data.filter(p =>
                 p.Estado === true || p.Estado === 1
             );
             setProveedores(proveedoresActivos);
@@ -80,7 +91,7 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
     const cargarInsumos = async () => {
         try {
             const data = await getInsumos();
-            const insumosActivos = data.filter(i => 
+            const insumosActivos = data.filter(i =>
                 i.Estado === true || i.Estado === 1
             );
             setInsumos(insumosActivos);
@@ -95,7 +106,7 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
     // ==========================
     const handleChange = (e) => {
         const { name, value } = e.target;
-        // ✅ CAMBIO: Convertir estadoId a número
+        // CAMBIO: Convertir estadoId a número
         const processedValue = name === 'estadoId' ? parseInt(value) : value;
         setFormData(prev => ({ ...prev, [name]: processedValue }));
     };
@@ -121,7 +132,7 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
             return;
         }
 
-        // ✅ NOTA: En pedidos NO validamos contra stock porque estás COMPRANDO para AUMENTAR el inventario
+        // NOTA: En pedidos NO validamos contra stock porque estás COMPRANDO para AUMENTAR el inventario
         // Si tienes 20 y pides 22, terminarás con 42 total (correcto ✓)
 
         // Verificar si el insumo ya está en la lista
@@ -142,7 +153,7 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
         setDetalles([...detalles, nuevoDetalle]);
         setInsumoSeleccionado(null);
         setCantidadInsumo(1);
-        
+
         Swal.fire({
             icon: "success",
             title: "Insumo agregado",
@@ -180,7 +191,7 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
             return;
         }
 
-        // ✅ Validar que todos los detalles tengan cantidad válida
+        // Validar que todos los detalles tengan cantidad válida
         const detalleInvalido = detalles.find(d => !d.Cantidad || d.Cantidad <= 0);
         if (detalleInvalido) {
             Swal.fire({
@@ -191,21 +202,20 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
             return;
         }
 
-        // ✅ Validar fecha del pedido (debe ser hoy o futura)
-        const fechaSeleccionada = new Date(formData.fechaCompra);
-        const hoy = new Date();
-        hoy.setHours(0, 0, 0, 0);
-        
-        if (fechaSeleccionada < hoy) {
+        // Validar fecha del pedido (debe ser hoy o futura)
+        const hoy = new Date().toISOString().split("T")[0];
+
+        if (formData.fechaCompra < hoy) {
             Swal.fire({
                 icon: "warning",
                 title: "Fecha inválida",
-                text: "La fecha del pedido no puede ser anterior a hoy. Debe ser hoy o una fecha futura."
+                text: "La fecha del pedido no puede ser anterior a hoy."
             });
             return;
         }
 
-        // ✅ CAMBIO: Asegurar que EstadoID sea número
+
+        // CAMBIO: Asegurar que EstadoID sea número
         const compraData = {
             ProveedorRefId: parseInt(formData.proveedorRefId),
             EstadoID: formData.estadoId,
@@ -280,6 +290,7 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
                             name="fechaCompra"
                             value={formData.fechaCompra}
                             onChange={handleChange}
+                            min={getFechaHoyLocal()}
                             required
                         />
                     </div>
@@ -331,11 +342,18 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
                                 <input
                                     type="number"
                                     className="form-control"
-                                    value={cantidadInsumo}
+                                    value={cantidadInsumo || ""}
                                     onChange={(e) => {
-                                        const valor = parseInt(e.target.value) || 0;
-                                        if (valor >= 0) {
-                                            setCantidadInsumo(valor);
+                                        const value = e.target.value;
+
+                                        if (value === "") {
+                                            setCantidadInsumo("");
+                                            return;
+                                        }
+
+                                        const num = Number(value);
+                                        if (!isNaN(num) && num >= 1) {
+                                            setCantidadInsumo(num);
                                         }
                                     }}
                                     min="1"
@@ -393,7 +411,7 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
             {/* Tabla de insumos agregados */}
             <div className="card p-4 shadow">
                 <h5 className="mb-3">Insumos Agregados ({detalles.length})</h5>
-                
+
                 {detalles.length === 0 ? (
                     <div className="text-center text-muted py-4">
                         <p>No hay insumos agregados. Use el botón "Elegir Insumo" para agregar.</p>
@@ -423,13 +441,38 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
                                                 type="number"
                                                 className="form-control form-control-sm"
                                                 style={{ width: "100px" }}
-                                                value={detalle.Cantidad}
+                                                value={detalle.Cantidad ?? ""}
                                                 onChange={(e) => {
-                                                    const nuevaCantidad = parseInt(e.target.value) || 0;
-                                                    if (nuevaCantidad >= 1) {
+                                                    const value = e.target.value;
+
+                                                    // Permite escribir libremente (incluye vacío)
+                                                    if (value === "") {
+                                                        const nuevosDetalles = detalles.map(d =>
+                                                            d.InsumoID === detalle.InsumoID
+                                                                ? { ...d, Cantidad: "" }
+                                                                : d
+                                                        );
+                                                        setDetalles(nuevosDetalles);
+                                                        return;
+                                                    }
+
+                                                    const nuevaCantidad = Number(value);
+
+                                                    if (!isNaN(nuevaCantidad) && nuevaCantidad >= 1) {
                                                         const nuevosDetalles = detalles.map(d =>
                                                             d.InsumoID === detalle.InsumoID
                                                                 ? { ...d, Cantidad: nuevaCantidad }
+                                                                : d
+                                                        );
+                                                        setDetalles(nuevosDetalles);
+                                                    }
+                                                }}
+                                                onBlur={() => {
+                                                    // Al salir del input, asegura un mínimo de 1
+                                                    if (!detalle.Cantidad || detalle.Cantidad < 1) {
+                                                        const nuevosDetalles = detalles.map(d =>
+                                                            d.InsumoID === detalle.InsumoID
+                                                                ? { ...d, Cantidad: 1 }
                                                                 : d
                                                         );
                                                         setDetalles(nuevosDetalles);
@@ -439,9 +482,10 @@ const NuevaCompra = ({ onClose, onSave, compra = null }) => {
                                                 max="99999"
                                             />
                                             <small className="text-muted d-block">
-                                                Stock: {detalle.StockActual || 0}
+                                                Stock: {detalle.StockActual}
                                             </small>
                                         </td>
+
                                         <td>
                                             <button
                                                 type="button"

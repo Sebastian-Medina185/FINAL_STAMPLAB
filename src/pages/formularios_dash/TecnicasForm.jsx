@@ -314,19 +314,6 @@ const TecnicasForm = ({ onClose, onSave, tecnicaEdit = null }) => {
 
           {/* IMAGEN - URL O BASE64 MANUAL */}
           <div className="col-md-12">
-            <label className="form-label fw-bold">
-              O pegar URL/Base64
-            </label>
-            <textarea
-              className={`form-control ${touched.imagenTecnica && errors.imagenTecnica ? "is-invalid" : ""}`}
-              name="imagenTecnica"
-              value={formData.imagenTecnica}
-              onChange={handleChange}
-              onBlur={handleBlur}
-              placeholder="https://ejemplo.com/imagen.png o data:image/jpeg;base64,..."
-              rows="3"
-              style={{ fontSize: "0.85rem" }}
-            />
             {touched.imagenTecnica && errors.imagenTecnica && (
               <div className="invalid-feedback d-block">{errors.imagenTecnica}</div>
             )}

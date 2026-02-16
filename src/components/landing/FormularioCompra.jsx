@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Container, Row, Col, Form, Button, Table, Modal, Alert } from "react-bootstrap";
-import { FaEye, FaEdit, FaTrash, FaPlus } from "react-icons/fa";
+import { Container, Row, Col, Form, Button, Alert, Card } from "react-bootstrap";
+import { FaShoppingCart, FaCreditCard, FaTruck } from "react-icons/fa";
 import Swal from "sweetalert2";
 import * as api from "../../Services/api-cotizacion-landing/cotizacion-landing";
+import { getVariantesByProducto } from '../../Services/api-productos/variantes';
 import NavbarComponent from "../landing/NavBarLanding";
 import FooterComponent from "../landing/footer";
-import { getVariantesByProducto } from '../../Services/api-productos/variantes';
-
+import { crearVenta } from '../../Services/api-ventas/ventas';
 
 const FormularioCompra = () => {
     const location = useLocation();
@@ -17,67 +17,34 @@ const FormularioCompra = () => {
     // Usuario
     const [usuario, setUsuario] = useState(null);
 
-    // Estados principales
+    // Selección de producto
     const [colorID, setColorID] = useState("");
     const [tallaID, setTallaID] = useState("");
-    const [cantidad, setCantidad] = useState(1);
     const [telaID, setTelaID] = useState("");
-    const [traePrenda, setTraePrenda] = useState(false);
-    const [prendaDescripcion, setPrendaDescripcion] = useState("");
-    const [observacionesGenerales, setObservacionesGenerales] = useState("");
+    const [cantidad, setCantidad] = useState(1);
+
+    // Método de pago
+    const [metodoPago, setMetodoPago] = useState("");
+    const [mostrarQR, setMostrarQR] = useState(false);
+
+    // Datos para transferencia
+    const [comprobanteArchivo, setComprobanteArchivo] = useState(null);
+
+    // Datos para contraentrega
+    const [direccionEntrega, setDireccionEntrega] = useState("");
+    const [telefonoEntrega, setTelefonoEntrega] = useState("");
+    const [nombreReceptor, setNombreReceptor] = useState("");
 
     // Catálogos
     const [colores, setColores] = useState([]);
     const [tallas, setTallas] = useState([]);
     const [telas, setTelas] = useState([]);
-    const [tecnicas, setTecnicas] = useState([]);
-    const [partes, setPartes] = useState([]);
 
-    // Traer solo variantes del producto especifico
+    // Variantes del producto
     const [variantesProducto, setVariantesProducto] = useState([]);
-
-    const coloresDisponibles = colores.filter(c =>
-        variantesProducto.some(v => v.ColorID === c.ColorID)
-    );
-
-    const tallasDisponibles = tallas.filter(t =>
-        variantesProducto.some(v => v.TallaID === t.TallaID)
-    );
-
-    const telasDisponibles = telas.filter(t =>
-        variantesProducto.some(v => v.TelaID === t.InsumoID)
-    );
-
-    const getStockPorColor = (colorID) => {
-        const variante = variantesProducto.find(v => v.ColorID === colorID);
-        return variante?.Stock ?? 0;
-    };
-
-    const getStockPorTalla = (tallaID) => {
-        const variante = variantesProducto.find(v => v.TallaID === tallaID);
-        return variante?.Stock ?? 0;
-    };
-
-    const getStockPorTela = (telaID) => {
-        const variante = variantesProducto.find(v => v.TelaID === telaID);
-        return variante?.Stock ?? 0;
-    };
-
-    // Diseños
-    const [disenos, setDisenos] = useState([]);
-    const [tecnicaID, setTecnicaID] = useState("");
-    const [parteID, setParteID] = useState("");
-    const [subparteDescripcion, setSubparteDescripcion] = useState("");
-    const [archivoDiseno, setArchivoDiseno] = useState(null);
-    const [observacionDiseno, setObservacionDiseno] = useState("");
-    const [editandoIndex, setEditandoIndex] = useState(null);
-
-    // Modales
-    const [showProductPreview, setShowProductPreview] = useState(false);
-    const [showDesignPreview, setShowDesignPreview] = useState(false);
-    const [previewSrc, setPreviewSrc] = useState(null);
     const [cargando, setCargando] = useState(false);
 
+    // ==================== EFECTOS ====================
     useEffect(() => {
         verificarAutenticacion();
         if (!producto) {
@@ -87,66 +54,245 @@ const FormularioCompra = () => {
         cargarCatalogos();
     }, [producto, navigate]);
 
+    // Limpiar selecciones cuando cambian las opciones disponibles
+    useEffect(() => {
+        if (!producto || variantesProducto.length === 0) return;
+
+        const coloresDisp = obtenerColoresDisponibles();
+        const tallasDisp = obtenerTallasDisponibles();
+        const telasDisp = obtenerTelasDisponibles();
+
+        // Si el color seleccionado ya no está disponible, limpiarlo
+        if (colorID && !coloresDisp.some(c => c.ColorID === parseInt(colorID))) {
+            setColorID("");
+            setTallaID("");
+            setTelaID("");
+            return;
+        }
+
+        // Si la talla seleccionada ya no está disponible, limpiarla
+        if (tallaID && !tallasDisp.some(t => t.TallaID === parseInt(tallaID))) {
+            setTallaID("");
+            setTelaID("");
+            return;
+        }
+
+        // Si la tela seleccionada ya no está disponible, limpiarla
+        if (telaID && !telasDisp.some(t => t.InsumoID === parseInt(telaID))) {
+            setTelaID("");
+        }
+    }, [colorID, tallaID, variantesProducto]);
+
+    // ==================== FUNCIONES ====================
     const verificarAutenticacion = () => {
         const usuarioStorage = localStorage.getItem("usuario");
         if (!usuarioStorage) {
             Swal.fire({
                 icon: "warning",
                 title: "Autenticación requerida",
-                text: "Debes iniciar sesión para cotizar productos",
+                text: "Debes iniciar sesión para comprar productos",
             }).then(() => {
                 navigate("/login");
             });
             return;
         }
-        setUsuario(JSON.parse(usuarioStorage));
+        const user = JSON.parse(usuarioStorage);
+        setUsuario(user);
+
+        setNombreReceptor(user.Nombre || "");
+        setTelefonoEntrega(user.Telefono || "");
+        setDireccionEntrega(user.Direccion || "");
     };
 
     const cargarCatalogos = async () => {
         try {
-            // 1. Traer catálogos completos (para tener nombres)
-            const [colData, tallData, telData, tecData, partData] = await Promise.all([
+            const [colData, tallData, telData] = await Promise.all([
                 api.getColores(),
                 api.getTallas(),
-                api.getTelas(),
-                api.getTecnicas(),
-                api.getPartes()
+                api.getTelas()
             ]);
 
             setColores(colData || []);
             setTallas(tallData || []);
             setTelas(telData || []);
-            setTecnicas(tecData || []);
-            setPartes(partData || []);
 
-            // 2. TRAER SOLO VARIANTES DEL PRODUCTO (MUY IMPORTANTE)
             const variantesRes = await getVariantesByProducto(producto.ProductoID);
             const variantes = variantesRes.datos || variantesRes;
-            setVariantesProducto(variantes);
+            setVariantesProducto(variantes.filter(v => v.Estado && v.Stock > 0));
 
         } catch (error) {
             console.error("Error al cargar catálogos:", error);
-            Swal.fire("Error", "No se pudieron cargar los catálogos", "error");
+            Swal.fire("Error", "No se pudieron cargar los datos del producto", "error");
         }
     };
 
-
-    // VALIDAR STOCK DISPONIBLE
-    const validarStockDisponible = () => {
-        // Si trae prenda, no validar stock
-        if (traePrenda) {
-            return { valido: true };
+    // ==================== FILTRADO EN CASCADA ====================
+    const obtenerColoresDisponibles = () => {
+        if (variantesProducto.length === 0) {
+            return colores;
         }
 
+        const coloresUnicos = [...new Set(
+            variantesProducto
+                .filter(v => v.Estado && v.Stock > 0)
+                .map(v => v.ColorID)
+        )];
+
+        return colores.filter(c => coloresUnicos.includes(c.ColorID));
+    };
+
+    const obtenerTallasDisponibles = () => {
+        if (variantesProducto.length === 0) {
+            return tallas;
+        }
+
+        if (colorID) {
+            const tallasUnicos = [...new Set(
+                variantesProducto
+                    .filter(v =>
+                        v.Estado &&
+                        v.Stock > 0 &&
+                        v.ColorID === parseInt(colorID)
+                    )
+                    .map(v => v.TallaID)
+            )];
+            return tallas.filter(t => tallasUnicos.includes(t.TallaID));
+        }
+
+        const tallasUnicos = [...new Set(
+            variantesProducto
+                .filter(v => v.Estado && v.Stock > 0)
+                .map(v => v.TallaID)
+        )];
+        return tallas.filter(t => tallasUnicos.includes(t.TallaID));
+    };
+
+    const obtenerTelasDisponibles = () => {
+        if (variantesProducto.length === 0) {
+            return telas;
+        }
+
+        const variantesFiltradas = variantesProducto.filter(v => {
+            const cumpleColor = !colorID || v.ColorID === parseInt(colorID);
+            const cumpleTalla = !tallaID || v.TallaID === parseInt(tallaID);
+            return v.Estado && v.Stock > 0 && cumpleColor && cumpleTalla;
+        });
+
+        const telasUnicos = [...new Set(
+            variantesFiltradas
+                .filter(v => v.TelaID)
+                .map(v => v.TelaID)
+        )];
+
+        return telas.filter(t => telasUnicos.includes(t.InsumoID));
+    };
+
+    const coloresDisponibles = obtenerColoresDisponibles();
+    const tallasDisponibles = obtenerTallasDisponibles();
+    const telasDisponibles = obtenerTelasDisponibles();
+
+    // ==================== VALIDACIONES ====================
+    const validarNombreReceptor = (nombre) => {
+        const nombreTrimmed = nombre.trim();
+
+        if (nombreTrimmed.length === 0) {
+            return { valido: false, mensaje: "El nombre no puede estar vacío" };
+        }
+
+        if (nombreTrimmed.length < 3) {
+            return { valido: false, mensaje: "El nombre debe tener al menos 3 caracteres" };
+        }
+
+        if (nombreTrimmed.length > 100) {
+            return { valido: false, mensaje: "El nombre es demasiado largo (máximo 100 caracteres)" };
+        }
+
+        const regexNombre = /^[a-záéíóúñA-ZÁÉÍÓÚÑ\s'-]+$/;
+        if (!regexNombre.test(nombreTrimmed)) {
+            return { valido: false, mensaje: "El nombre solo puede contener letras, espacios y guiones" };
+        }
+
+        return { valido: true };
+    };
+
+    const validarTelefono = (telefono) => {
+        const telefonoTrimmed = telefono.trim();
+
+        if (telefonoTrimmed.length === 0) {
+            return { valido: false, mensaje: "El teléfono no puede estar vacío" };
+        }
+
+        const telefonoLimpio = telefonoTrimmed.replace(/[\s\-()]/g, '');
+
+        if (!/^\d+$/.test(telefonoLimpio)) {
+            return { valido: false, mensaje: "El teléfono solo puede contener números" };
+        }
+
+        if (telefonoLimpio.length < 7 || telefonoLimpio.length > 10) {
+            return { valido: false, mensaje: "El teléfono debe tener entre 7 y 10 dígitos" };
+        }
+
+        if (telefonoLimpio.length === 10 && !telefonoLimpio.startsWith('3')) {
+            return { valido: false, mensaje: "Los números móviles deben empezar con 3" };
+        }
+
+        return { valido: true, telefonoLimpio };
+    };
+
+    const validarDireccion = (direccion) => {
+        const direccionTrimmed = direccion.trim();
+
+        if (direccionTrimmed.length === 0) {
+            return { valido: false, mensaje: "La dirección no puede estar vacía" };
+        }
+
+        if (direccionTrimmed.length < 10) {
+            return { valido: false, mensaje: "La dirección debe tener al menos 10 caracteres" };
+        }
+
+        if (direccionTrimmed.length > 250) {
+            return { valido: false, mensaje: "La dirección es demasiado larga (máximo 250 caracteres)" };
+        }
+
+        if (!/\d/.test(direccionTrimmed)) {
+            return { valido: false, mensaje: "La dirección debe incluir números (Ej: Calle 123 #45-67)" };
+        }
+
+        return { valido: true };
+    };
+
+    const validarCantidad = (cantidad, stockDisponible) => {
+        const cantidadNum = parseInt(cantidad);
+
+        if (isNaN(cantidadNum)) {
+            return { valido: false, mensaje: "La cantidad debe ser un número válido" };
+        }
+
+        if (cantidadNum < 1) {
+            return { valido: false, mensaje: "La cantidad mínima es 1" };
+        }
+
+        if (cantidadNum > 100) {
+            return { valido: false, mensaje: "La cantidad máxima permitida es 100 unidades" };
+        }
+
+        if (stockDisponible !== undefined && cantidadNum > stockDisponible) {
+            return {
+                valido: false,
+                mensaje: `Solo hay ${stockDisponible} unidad(es) disponible(s)`
+            };
+        }
+
+        return { valido: true };
+    };
+
+    const validarStockDisponible = () => {
         const cantidadSolicitada = parseInt(cantidad) || 0;
 
-        // Buscar la variante exacta según las selecciones del usuario
         const varianteSeleccionada = variantesProducto.find(v => {
-            // Validar solo los campos que están seleccionados
             const coincideColor = !colorID || v.ColorID === parseInt(colorID);
             const coincideTalla = !tallaID || v.TallaID === parseInt(tallaID);
             const coincideTela = !telaID || v.TelaID === parseInt(telaID);
-
             return coincideColor && coincideTalla && coincideTela && v.Estado;
         });
 
@@ -162,143 +308,156 @@ const FormularioCompra = () => {
         if (stockDisponible < cantidadSolicitada) {
             return {
                 valido: false,
-                mensaje: `Stock insuficiente. Solo hay ${stockDisponible} unidad(es) disponible(s) de esta variante y solicitaste ${cantidadSolicitada}.`,
+                mensaje: `Stock insuficiente. Solo hay ${stockDisponible} unidad(es) disponible(s).`,
                 stockDisponible
             };
         }
 
-        return {
-            valido: true,
-            stockDisponible
-        };
+        return { valido: true, stockDisponible };
     };
 
-
-    // ===== MANEJO DE DISEÑOS =====
-    const resetCamposDiseno = () => {
-        setTecnicaID("");
-        setParteID("");
-        setSubparteDescripcion("");
-        setArchivoDiseno(null);
-        setObservacionDiseno("");
-        setEditandoIndex(null);
-    };
-
-    const handleAgregarOActualizarDiseno = () => {
-        if (!tecnicaID || !parteID) {
-            Swal.fire("Atención", "Selecciona una técnica y una parte", "warning");
-            return;
+    const validarFormularioCompleto = () => {
+        if (!metodoPago) {
+            Swal.fire("Atención", "Selecciona un método de pago", "warning");
+            return false;
         }
 
-        const tecnica = tecnicas.find(t => t.TecnicaID === parseInt(tecnicaID));
-        const parte = partes.find(p => p.ParteID === parseInt(parteID));
-
-        const nuevoDiseno = {
-            TecnicaID: parseInt(tecnicaID),
-            TecnicaNombre: tecnica?.Nombre,
-            ParteID: parseInt(parteID),
-            ParteNombre: parte?.Nombre,
-            SubparteDescripcion: subparteDescripcion,
-            Archivo: archivoDiseno,
-            ImagenNombre: archivoDiseno?.name || "Sin archivo",
-            Observaciones: observacionDiseno
-        };
-
-        if (editandoIndex !== null) {
-            setDisenos(prev => prev.map((d, i) => i === editandoIndex ? nuevoDiseno : d));
-        } else {
-            setDisenos(prev => [...prev, nuevoDiseno]);
-        }
-
-        resetCamposDiseno();
-        Swal.fire({
-            icon: "success",
-            title: editandoIndex !== null ? "Diseño actualizado" : "Diseño agregado",
-            timer: 1500,
-            showConfirmButton: false
-        });
-    };
-
-    const handleEditarDiseno = (index) => {
-        const d = disenos[index];
-        setTecnicaID(d.TecnicaID.toString());
-        setParteID(d.ParteID.toString());
-        setSubparteDescripcion(d.SubparteDescripcion || "");
-        setArchivoDiseno(d.Archivo);
-        setObservacionDiseno(d.Observaciones || "");
-        setEditandoIndex(index);
-        window.scrollTo({ top: 0, behavior: "smooth" });
-    };
-
-    const handleEliminarDiseno = (index) => {
-        Swal.fire({
-            title: "¿Eliminar este diseño?",
-            icon: "warning",
-            showCancelButton: true,
-            confirmButtonText: "Sí, eliminar",
-            cancelButtonText: "Cancelar"
-        }).then((result) => {
-            if (result.isConfirmed) {
-                setDisenos(prev => prev.filter((_, i) => i !== index));
+        if (metodoPago === "transferencia") {
+            if (!comprobanteArchivo) {
+                Swal.fire("Atención", "Debes subir el comprobante de transferencia", "warning");
+                return false;
             }
-        });
-    };
 
-    const handlePreviewDiseno = (archivo) => {
-        if (!archivo) {
-            Swal.fire("Atención", "No hay archivo para previsualizar", "info");
-            return;
+            const tiposPermitidos = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+            if (!tiposPermitidos.includes(comprobanteArchivo.type)) {
+                Swal.fire("Atención", "El comprobante debe ser una imagen (JPG, PNG) o PDF", "warning");
+                return false;
+            }
+
+            const tamañoMaximo = 5 * 1024 * 1024;
+            if (comprobanteArchivo.size > tamañoMaximo) {
+                Swal.fire("Atención", "El comprobante no puede pesar más de 5MB", "warning");
+                return false;
+            }
         }
-        const url = URL.createObjectURL(archivo);
-        setPreviewSrc(url);
-        setShowDesignPreview(true);
+
+        if (metodoPago === "contraentrega") {
+            const validacionNombre = validarNombreReceptor(nombreReceptor);
+            if (!validacionNombre.valido) {
+                Swal.fire("Atención", validacionNombre.mensaje, "warning");
+                return false;
+            }
+
+            const validacionTelefono = validarTelefono(telefonoEntrega);
+            if (!validacionTelefono.valido) {
+                Swal.fire("Atención", validacionTelefono.mensaje, "warning");
+                return false;
+            }
+
+            const validacionDireccion = validarDireccion(direccionEntrega);
+            if (!validacionDireccion.valido) {
+                Swal.fire("Atención", validacionDireccion.mensaje, "warning");
+                return false;
+            }
+        }
+
+        if (coloresDisponibles.length > 0 && !colorID) {
+            Swal.fire("Atención", "Debes seleccionar un color", "warning");
+            return false;
+        }
+
+        if (tallasDisponibles.length > 0 && !tallaID) {
+            Swal.fire("Atención", "Debes seleccionar una talla", "warning");
+            return false;
+        }
+
+        if (telasDisponibles.length > 0 && !telaID) {
+            Swal.fire("Atención", "Debes seleccionar una tela", "warning");
+            return false;
+        }
+
+        const validacionStock = validarStockDisponible();
+        const validacionCantidadResult = validarCantidad(cantidad, validacionStock.stockDisponible);
+
+        if (!validacionCantidadResult.valido) {
+            Swal.fire("Atención", validacionCantidadResult.mensaje, "warning");
+            return false;
+        }
+
+        if (!validacionStock.valido) {
+            Swal.fire({
+                icon: "error",
+                title: "Stock insuficiente",
+                html: `
+                <p>${validacionStock.mensaje}</p>
+                ${validacionStock.stockDisponible !== undefined ?
+                        `<p class="mt-2"><strong>Stock disponible:</strong> ${validacionStock.stockDisponible} unidades</p>` :
+                        ''
+                    }
+            `,
+                confirmButtonColor: "#d33"
+            });
+            return false;
+        }
+
+        return true;
     };
 
-    // ===== CÁLCULO DE PRECIO CORREGIDO =====
+    // ==================== HANDLERS ====================
+    const handleNombreChange = (e) => {
+        const valor = e.target.value;
+        const valorFiltrado = valor.replace(/[^a-záéíóúñA-ZÁÉÍÓÚÑ\s'-]/g, '');
+        setNombreReceptor(valorFiltrado);
+    };
+
+    const handleTelefonoChange = (e) => {
+        const valor = e.target.value;
+        const valorFiltrado = valor.replace(/[^\d\s\-()]/g, '');
+        setTelefonoEntrega(valorFiltrado);
+    };
+
+    const handleCantidadChange = (e) => {
+        const valor = e.target.value;
+        if (valor === '' || (parseInt(valor) > 0 && parseInt(valor) <= 100)) {
+            setCantidad(valor);
+        }
+    };
+
     const calcularPrecioTotal = () => {
-        // Si trae prenda, no calcular precios
-        if (traePrenda) {
-            return {
-                precioBase: 0,
-                precioTalla: 0,
-                precioTela: 0,
-                cantidadUnidades: parseInt(cantidad) || 1,
-                subtotal: 0
-            };
-        }
-
-        // Buscar talla seleccionada (solo si hay tallas disponibles)
         const tallaObj = tallasDisponibles.length > 0 && tallaID
             ? tallas.find(t => t.TallaID === parseInt(tallaID))
             : null;
         const precioTalla = parseFloat(tallaObj?.Precio) || 0;
 
-        // Buscar tela seleccionada (solo si hay telas disponibles)
         const telaObj = telasDisponibles.length > 0 && telaID
             ? telas.find(t => t.InsumoID === parseInt(telaID))
             : null;
         const precioTela = parseFloat(telaObj?.PrecioTela) || 0;
 
-        // Precio base del producto
         const precioBaseProducto = parseFloat(producto?.PrecioBase) || 0;
-
-        // Suma total (PrecioBase + Talla + Tela)
-        const precioBase = precioBaseProducto + precioTalla + precioTela;
-
+        const precioUnitario = precioBaseProducto + precioTalla + precioTela;
         const cantidadUnidades = parseInt(cantidad) || 1;
-        const subtotal = precioBase * cantidadUnidades;
+        const subtotal = precioUnitario * cantidadUnidades;
 
         return {
             precioBaseProducto,
-            precioBase,
             precioTalla,
             precioTela,
+            precioUnitario,
             cantidadUnidades,
             subtotal
         };
     };
 
-    // ===== ENVIAR COTIZACIÓN =====
+    const convertirArchivoABase64 = (archivo) => {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(archivo);
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = (error) => reject(error);
+        });
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
 
@@ -307,579 +466,452 @@ const FormularioCompra = () => {
             return;
         }
 
-        // Validación dinámica: solo validar los campos que realmente están disponibles
-        if (!traePrenda) {
-            if (coloresDisponibles.length > 0 && !colorID) {
-                Swal.fire("Atención", "Debes seleccionar un color", "warning");
-                return;
-            }
-            if (tallasDisponibles.length > 0 && !tallaID) {
-                Swal.fire("Atención", "Debes seleccionar una talla", "warning");
-                return;
-            }
-            if (telasDisponibles.length > 0 && !telaID) {
-                Swal.fire("Atención", "Debes seleccionar una tela", "warning");
-                return;
-            }
-
-            // VALIDACIÓN DE STOCK ANTES DE ENVIAR
-            const validacionStock = validarStockDisponible();
-            if (!validacionStock.valido) {
-                Swal.fire({
-                    icon: "error",
-                    title: "Stock insuficiente",
-                    html: `
-                    <p>${validacionStock.mensaje}</p>
-                    ${validacionStock.stockDisponible !== undefined ?
-                            `<p class="mt-2"><strong>Stock disponible:</strong> ${validacionStock.stockDisponible} unidades</p>` :
-                            ''
-                        }
-                `,
-                    confirmButtonColor: "#d33"
-                });
-                return;
-            }
-        }
-
-        if (traePrenda && !prendaDescripcion.trim()) {
-            Swal.fire("Atención", "Describe la prenda que traerás", "warning");
+        if (!validarFormularioCompleto()) {
             return;
         }
 
         setCargando(true);
         try {
-            const detalles = [{
-                ProductoID: producto.ProductoID,
-                Cantidad: parseInt(cantidad),
-                TraePrenda: traePrenda,
-                PrendaDescripcion: traePrenda ? prendaDescripcion : "",
+            const precios = calcularPrecioTotal();
 
-                tallas: !traePrenda && tallasDisponibles.length > 0 && tallaID ? [{
-                    TallaID: parseInt(tallaID),
-                    Cantidad: parseInt(cantidad),
-                    PrecioTalla: tallas.find(t => t.TallaID === parseInt(tallaID))?.Precio || 0
-                }] : [],
+            let comprobanteBase64 = null;
+            if (metodoPago === "transferencia" && comprobanteArchivo) {
+                comprobanteBase64 = await convertirArchivoABase64(comprobanteArchivo);
+            }
 
-                colores: !traePrenda && coloresDisponibles.length > 0 && colorID ? [{
-                    ColorID: parseInt(colorID),
-                    Cantidad: parseInt(cantidad)
-                }] : [],
-
-                insumos: !traePrenda && telasDisponibles.length > 0 && telaID ? [{
-                    InsumoID: parseInt(telaID),
-                    CantidadRequerida: parseInt(cantidad)
-                }] : [],
-
-                tecnicas: disenos.map(dis => ({
-                    TecnicaID: dis.TecnicaID,
-                    ParteID: dis.ParteID,
-                    ImagenDiseño: dis.ImagenNombre,
-                    Observaciones: `${dis.SubparteDescripcion ? 'Subparte: ' + dis.SubparteDescripcion + ' - ' : ''}${dis.Observaciones}`,
-                    CostoTecnica: 0
-                }))
-            }];
-
-            const cotizacionData = {
+            const ventaData = {
                 DocumentoID: usuario.DocumentoID,
-                FechaCotizacion: new Date().toISOString(),
-                detalles
+                Subtotal: precios.subtotal,
+                Total: precios.subtotal,
+                EstadoID: 8,
+                detalles: [{
+                    ProductoID: producto.ProductoID,
+                    ColorID: colorID ? parseInt(colorID) : null,
+                    TallaID: tallaID ? parseInt(tallaID) : null,
+                    Cantidad: parseInt(cantidad),
+                    PrecioUnitario: precios.precioUnitario
+                }],
+                metodoPago: metodoPago,
+                ...(metodoPago === "transferencia" && {
+                    comprobanteTransferencia: comprobanteBase64,
+                    fechaTransferencia: new Date().toISOString()
+                }),
+                ...(metodoPago === "contraentrega" && {
+                    nombreReceptor,
+                    telefonoEntrega,
+                    direccionEntrega
+                })
             };
 
-            const response = await api.createCotizacionInteligente(cotizacionData);
+            const response = await crearVenta(ventaData);
 
-            if (response.tipo === 'cotizacion') {
-                Swal.fire({
-                    icon: "success",
-                    title: "¡Cotización creada!",
-                    html: `
-                    <p><strong>Número de cotización:</strong> #${response.cotizacion?.CotizacionID}</p>
-                    <p class="text-muted mt-2">${response.mensaje}</p>
+            Swal.fire({
+                icon: "success",
+                title: "¡Pedido registrado!",
+                html: `
+                    <p><strong>Número de pedido:</strong> #${response.venta?.VentaID || 'N/A'}</p>
+                    <p><strong>Método de pago:</strong> ${metodoPago === "transferencia" ? "Transferencia bancaria" : "Contraentrega"}</p>
+                    <p><strong>Total:</strong> $${precios.subtotal.toLocaleString()}</p>
+                    <hr style="margin: 15px 0;">
+                    ${metodoPago === "transferencia" ?
+                        '<p class="mt-2 text-muted">Tu pedido será procesado una vez verifiquemos el pago</p>' :
+                        '<p class="mt-2 text-muted">Pagarás al recibir tu pedido en la dirección indicada</p>'
+                    }
+                    <p class="text-muted small">El stock ha sido reservado automáticamente</p>
                 `,
-                    confirmButtonText: "Ver mis cotizaciones"
-                }).then(() => {
-                    navigate("/misCotizaciones");
-                });
-            } else if (response.tipo === 'venta') {
-                Swal.fire({
-                    icon: "success",
-                    title: "¡Pedido registrado!",
-                    html: `
-                    <p><strong>Número de pedido:</strong> #${response.venta?.VentaID}</p>
-                    <p class="text-muted mt-2">${response.mensaje}</p>
-                    <p class="mt-3"><strong>Total:</strong> $${(response.venta?.Total || 0).toLocaleString()}</p>
-                `,
-                    confirmButtonText: "Entendido"
-                }).then(() => {
-                    navigate("/productosLanding");
-                });
-            }
+                confirmButtonText: "OK",
+                confirmButtonColor: "#28a745"
+            }).then(() => {
+                navigate("/productosLanding");
+            });
+
         } catch (error) {
-            console.error("Error al crear solicitud:", error);
-
-            // MEJORAR MANEJO DE ERRORES DE STOCK DEL BACKEND
-            if (error?.response?.data?.message?.includes('Stock insuficiente') ||
-                error?.response?.data?.message?.includes('stock')) {
-                Swal.fire({
-                    icon: "error",
-                    title: "Stock insuficiente",
-                    text: error.response.data.message,
-                    confirmButtonColor: "#d33"
-                });
-            } else {
-                Swal.fire({
-                    icon: "error",
-                    title: "Error",
-                    text: error?.response?.data?.message || error?.message || "Error al procesar tu solicitud",
-                    confirmButtonColor: "#d33"
-                });
-            }
+            console.error("Error al crear pedido:", error);
+            Swal.fire({
+                icon: "error",
+                title: "Error",
+                text: error?.response?.data?.message || "Error al procesar tu pedido",
+                confirmButtonColor: "#d33"
+            });
         } finally {
             setCargando(false);
         }
     };
 
-
     if (!producto) return null;
 
     const precios = calcularPrecioTotal();
+    const validacionStock = validarStockDisponible();
 
     return (
         <>
             <NavbarComponent />
 
-            <Container className="py-4" style={{ maxWidth: '1200px' }}>
+            <Container className="py-4" style={{ maxWidth: '1000px' }}>
                 <h3 className="text-center mb-4 fw-bold" style={{ color: '#2c3e50' }}>
-                    Solicitar Cotización: {producto.Nombre}
+                    Comprar: {producto.Nombre}
                 </h3>
 
                 <Form onSubmit={handleSubmit}>
                     <Row>
-                        {/* COLUMNA IZQUIERDA */}
-                        <Col lg={4}>
+                        {/* Columna izquierda - Imagen y resumen */}
+                        <Col lg={5}>
                             <div className="sticky-top" style={{ top: '20px' }}>
-                                <div className="text-center mb-3 p-3 rounded shadow-sm"
-                                    style={{ backgroundColor: '#fff', cursor: 'pointer' }}
-                                    onClick={() => {
-                                        setPreviewSrc(producto.ImagenProducto);
-                                        setShowProductPreview(true);
-                                    }}>
-                                    <img src={producto.ImagenProducto} alt={producto.Nombre}
-                                        style={{ maxWidth: '100%', maxHeight: '280px', borderRadius: '8px', objectFit: 'contain' }} />
-                                    <p className="text-muted mt-2 mb-0" style={{ fontSize: '0.85rem' }}>
-                                        Click para ampliar
-                                    </p>
-                                </div>
+                                <Card className="shadow-sm mb-3">
+                                    <Card.Img
+                                        variant="top"
+                                        src={producto.ImagenProducto}
+                                        alt={producto.Nombre}
+                                        style={{ height: '300px', objectFit: 'contain', padding: '1rem' }}
+                                    />
+                                </Card>
 
-                                <div className="card shadow-sm">
-                                    <div className="card-header bg-primary text-white">
-                                        <h6 className="mb-0">Resumen de Cotización</h6>
-                                    </div>
-                                    <div className="card-body">
-                                        {!traePrenda ? (
-                                            <>
-                                                <div className="d-flex justify-content-between mb-2">
-                                                    <span>Precio base producto:</span>
-                                                    <strong>${(precios.precioBaseProducto || 0).toLocaleString()}</strong>
-                                                </div>
-
-                                                {tallasDisponibles.length > 0 && (
-                                                    <div className="d-flex justify-content-between mb-2">
-                                                        <span>Precio talla:</span>
-                                                        <strong>${precios.precioTalla.toLocaleString()}</strong>
-                                                    </div>
-                                                )}
-
-                                                {telasDisponibles.length > 0 && (
-                                                    <div className="d-flex justify-content-between mb-2">
-                                                        <span>Precio tela:</span>
-                                                        <strong>${precios.precioTela.toLocaleString()}</strong>
-                                                    </div>
-                                                )}
-
-                                                <hr />
-                                                <div className="d-flex justify-content-between mb-2">
-                                                    <span>Precio unitario:</span>
-                                                    <strong>${precios.precioBase.toLocaleString()}</strong>
-                                                </div>
-                                                <div className="d-flex justify-content-between mb-2">
-                                                    <span>Cantidad:</span>
-                                                    <strong>x {precios.cantidadUnidades}</strong>
-                                                </div>
-                                                <hr />
-                                                <div className="d-flex justify-content-between">
-                                                    <span className="fw-bold">Subtotal estimado:</span>
-                                                    <strong className="text-success" style={{ fontSize: '1.2rem' }}>
-                                                        ${precios.subtotal.toLocaleString()}
-                                                    </strong>
-                                                </div>
-                                            </>
-                                        ) : (
-                                            <Alert variant="info" className="mb-0">
-                                                <small>Traes tu prenda. El precio se calculará según los diseños aplicados.</small>
-                                            </Alert>
+                                <Card className="shadow-sm">
+                                    <Card.Header className="bg-primary text-white">
+                                        <h6 className="mb-0">Resumen del Pedido</h6>
+                                    </Card.Header>
+                                    <Card.Body>
+                                        <div className="d-flex justify-content-between mb-2">
+                                            <span>Precio base:</span>
+                                            <strong>${precios.precioBaseProducto.toLocaleString()}</strong>
+                                        </div>
+                                        {tallasDisponibles.length > 0 && tallaID && (
+                                            <div className="d-flex justify-content-between mb-2">
+                                                <span>Talla:</span>
+                                                <strong>+${precios.precioTalla.toLocaleString()}</strong>
+                                            </div>
                                         )}
-
-                                        {disenos.length > 0 && (
-                                            <Alert variant="warning" className="mt-3 mb-0">
-                                                <small>+ Costo de {disenos.length} diseño(s)<br />(Se calculará según técnicas)</small>
-                                            </Alert>
+                                        {telasDisponibles.length > 0 && telaID && (
+                                            <div className="d-flex justify-content-between mb-2">
+                                                <span>Tela:</span>
+                                                <strong>+${precios.precioTela.toLocaleString()}</strong>
+                                            </div>
                                         )}
-                                    </div>
-                                </div>
+                                        <hr />
+                                        <div className="d-flex justify-content-between mb-2">
+                                            <span>Precio unitario:</span>
+                                            <strong>${precios.precioUnitario.toLocaleString()}</strong>
+                                        </div>
+                                        <div className="d-flex justify-content-between mb-2">
+                                            <span>Cantidad:</span>
+                                            <strong>x {precios.cantidadUnidades}</strong>
+                                        </div>
+                                        <hr />
+                                        <div className="d-flex justify-content-between">
+                                            <span className="fw-bold fs-5">Total:</span>
+                                            <strong className="text-success fs-4">
+                                                ${precios.subtotal.toLocaleString()}
+                                            </strong>
+                                        </div>
+                                    </Card.Body>
+                                </Card>
                             </div>
                         </Col>
 
-                        {/* COLUMNA DERECHA */}
-                        <Col lg={8}>
-                            {/* Tipo de Prenda */}
-                            <div className="card shadow-sm mb-3">
-                                <div className="card-header bg-light">
-                                    <h6 className="mb-0">Tipo de Prenda</h6>
-                                </div>
-                                <div className="card-body">
-                                    <Form.Check type="switch" id="traePrenda" label="Traigo mi propia prenda"
-                                        checked={traePrenda} onChange={(e) => {
-                                            setTraePrenda(e.target.checked);
-                                            if (e.target.checked) {
-                                                setColorID(""); setTallaID(""); setTelaID("");
-                                            } else {
-                                                setPrendaDescripcion("");
-                                            }
-                                        }}
-                                        style={{ fontSize: '1.05rem', fontWeight: '500' }} />
+                        {/* Columna derecha - Formulario */}
+                        <Col lg={7}>
+                            {/* Características del producto */}
+                            <Card className="shadow-sm mb-3">
+                                <Card.Header className="bg-light">
+                                    <h6 className="mb-0">Características del Producto</h6>
+                                </Card.Header>
+                                <Card.Body>
+                                    <Row className="g-3">
+                                        {coloresDisponibles.length > 0 && (
+                                            <Col md={6}>
+                                                <Form.Group>
+                                                    <Form.Label className="fw-medium">
+                                                        Color <span className="text-danger">*</span>
+                                                    </Form.Label>
+                                                    <Form.Select
+                                                        value={colorID}
+                                                        onChange={(e) => {
+                                                            setColorID(e.target.value);
+                                                            setTallaID("");
+                                                            setTelaID("");
+                                                        }}
+                                                        required
+                                                    >
+                                                        <option value="">Seleccionar...</option>
+                                                        {coloresDisponibles.map(c => (
+                                                            <option key={c.ColorID} value={c.ColorID}>
+                                                                {c.Nombre}
+                                                            </option>
+                                                        ))}
+                                                    </Form.Select>
+                                                </Form.Group>
+                                            </Col>
+                                        )}
 
-                                    {traePrenda && (
-                                        <div className="mt-3">
+                                        {tallasDisponibles.length > 0 && (
+                                            <Col md={6}>
+                                                <Form.Group>
+                                                    <Form.Label className="fw-medium">
+                                                        Talla <span className="text-danger">*</span>
+                                                    </Form.Label>
+                                                    <Form.Select
+                                                        value={tallaID}
+                                                        onChange={(e) => {
+                                                            setTallaID(e.target.value);
+                                                            setTelaID("");
+                                                        }}
+                                                        required
+                                                    >
+                                                        <option value="">
+                                                            {!colorID
+                                                                ? "Primero selecciona un color"
+                                                                : tallasDisponibles.length === 0
+                                                                    ? "No hay tallas disponibles para este color"
+                                                                    : "Seleccionar..."}
+                                                        </option>
+                                                        {tallasDisponibles.map(t => (
+                                                            <option key={t.TallaID} value={t.TallaID}>
+                                                                {t.Nombre} - +${t.Precio?.toLocaleString()}
+                                                            </option>
+                                                        ))}
+                                                    </Form.Select>
+                                                </Form.Group>
+                                            </Col>
+                                        )}
+
+                                        {telasDisponibles.length > 0 && (
+                                            <Col md={12}>
+                                                <Form.Group>
+                                                    <Form.Label className="fw-medium">
+                                                        Tipo de Tela <span className="text-danger">*</span>
+                                                    </Form.Label>
+                                                    <Form.Select
+                                                        value={telaID}
+                                                        onChange={(e) => setTelaID(e.target.value)}
+                                                        required
+                                                    >
+                                                        <option value="">
+                                                            {!colorID || !tallaID
+                                                                ? "Primero selecciona color y talla"
+                                                                : telasDisponibles.length === 0
+                                                                    ? "No hay telas disponibles para esta combinación"
+                                                                    : "Seleccionar..."}
+                                                        </option>
+                                                        {telasDisponibles.map(t => (
+                                                            <option key={t.InsumoID} value={t.InsumoID}>
+                                                                {t.Nombre} - +${t.PrecioTela?.toLocaleString()}
+                                                            </option>
+                                                        ))}
+                                                    </Form.Select>
+                                                </Form.Group>
+                                            </Col>
+                                        )}
+
+                                        <Col md={6}>
                                             <Form.Group>
                                                 <Form.Label className="fw-medium">
-                                                    Describe tu prenda <span className="text-danger">*</span>
+                                                    Cantidad <span className="text-danger">*</span>
                                                 </Form.Label>
-                                                <Form.Control as="textarea" rows={3} value={prendaDescripcion}
-                                                    onChange={(e) => setPrendaDescripcion(e.target.value)}
-                                                    placeholder="Ej: Camiseta blanca, talla M, manga corta, 100% algodón"
-                                                    required={traePrenda} />
+                                                <Form.Control
+                                                    type="number"
+                                                    min="1"
+                                                    max="100"
+                                                    value={cantidad}
+                                                    onChange={handleCantidadChange}
+                                                    required
+                                                />
+                                                {validacionStock.stockDisponible !== undefined && (
+                                                    <Form.Text className="text-muted">
+                                                        Stock disponible: {validacionStock.stockDisponible} unidades
+                                                    </Form.Text>
+                                                )}
+                                            </Form.Group>
+                                        </Col>
+                                    </Row>
+                                </Card.Body>
+                            </Card>
+
+                            {/* Método de pago */}
+                            <Card className="shadow-sm mb-3">
+                                <Card.Header className="bg-light">
+                                    <h6 className="mb-0">Método de Pago</h6>
+                                </Card.Header>
+                                <Card.Body>
+                                    <div className="mb-3">
+                                        <Form.Check
+                                            type="radio"
+                                            id="pago-transferencia"
+                                            name="metodoPago"
+                                            label={
+                                                <span className="d-flex align-items-center">
+                                                    <FaCreditCard className="me-2 text-primary" />
+                                                    <strong>Transferencia Bancaria</strong>
+                                                </span>
+                                            }
+                                            value="transferencia"
+                                            checked={metodoPago === "transferencia"}
+                                            onChange={(e) => setMetodoPago(e.target.value)}
+                                            className="mb-2"
+                                        />
+
+                                        {/* METODO DE PAGO */}
+                                        {metodoPago === "transferencia" && (
+                                            <div className="mt-3 p-3 bg-light rounded">
+                                                <h6 className="mb-3">Información de pago</h6>
+
+                                                {/* Botón Ver QR */}
+                                                <div className="text-center mb-3">
+                                                    <Button
+                                                        variant="outline-primary"
+                                                        size="sm"
+                                                        onClick={() => setMostrarQR(!mostrarQR)}
+                                                    >
+                                                        {mostrarQR ? "Ocultar QR" : "Ver código QR"}
+                                                    </Button>
+                                                </div>
+
+                                                {/* Imagen QR (cuando está visible) */}
+                                                {mostrarQR && (
+                                                    <div className="text-center mb-3">
+                                                        <img
+                                                            src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALoAAAC6CAMAAAAu0KfDAAAABlBMVEX///8AAABVwtN+AAABxklEQVR4nO3QUZKDQAwD0eT+l94DgJQeCAXOtr4oGKzneb2MMebivHHSX31mbzljkC5d+hT6tj6dIcuQ+vRMDNKlS59I5zX9ZKKQ98QgXbr0X6X3f9P5NEG6dOnSSTGnk6/SpUv/PXrHEXpHHLsa6dKlT6cfq/nuMzdIly59Cv18SMGF9Wci/Y5IvyM301N9quxEshJZAy0sXbr0x9NJWRqXWH2NnnQR0qVLn0XvUL79KqVfFmmULl36FHpC9xBoByFi+ipduvQh9D4ivUllqwvwq5EuXfpEOjoK6NsJxy6iLyxduvRZ9M4lX8mSx7rieenSpQ+hry6z/TdVrl5E/1e6dOmz6H2B/kyI6TmtmhaLy0iXLv3B9FXWauXq5NSyE+nSpT+enupTyEoESto/oKVLl/54emKREemvPqf/tWCQLl36EHpfKYWc54vxLunSpU+hr2Zbn3Dkfb+yPkG6dOnPp79xTtWErmPXIV269Fn0nQ/hTHomK5FeflK6dOmz6O9N+Lgz6/XsoKVLl/6j9PS1V/LFert06dL/A31nUM13J0iXLn0inRfz9JnbM/3ipEuXPpF+DEGInN5bpEuXPpFujDEX5A/WVTvF1c+o+gAAAABJRU5ErkJggg=="
+                                                            alt="Código QR de pago"
+                                                            style={{
+                                                                maxWidth: '200px',
+                                                                border: '2px solid #ddd',
+                                                                borderRadius: '8px',
+                                                                padding: '10px',
+                                                                backgroundColor: 'white'
+                                                            }}
+                                                        />
+                                                        <p className="text-muted mt-2 small">
+                                                            Escanea este código para realizar el pago
+                                                        </p>
+                                                    </div>
+                                                )}
+
+                                                {/* Datos bancarios siempre visibles */}
+                                                <Alert variant="info" className="mb-3">
+                                                    <small>
+                                                        <strong>Datos bancarios:</strong><br />
+                                                        <strong>Banco:</strong> Bancolombia<br />
+                                                        <strong>Cuenta:</strong> 1234-5678-9012<br />
+                                                        <strong>Titular:</strong> La Empresa
+                                                    </small>
+                                                </Alert>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {metodoPago === "transferencia" && (
+                                        <Form.Group className="mb-3">
+                                            <Form.Label className="fw-medium">
+                                                Comprobante de pago <span className="text-danger">*</span>
+                                            </Form.Label>
+                                            <Form.Control
+                                                type="file"
+                                                accept="image/*,.pdf"
+                                                onChange={(e) => setComprobanteArchivo(e.target.files[0])}
+                                                required
+                                            />
+                                            <Form.Text className="text-muted">
+                                                Sube una imagen o PDF del comprobante
+                                            </Form.Text>
+                                        </Form.Group>
+                                    )}
+
+                                    <Form.Check
+                                        type="radio"
+                                        id="pago-contraentrega"
+                                        name="metodoPago"
+                                        label={
+                                            <span className="d-flex align-items-center">
+                                                <FaTruck className="me-2 text-success" />
+                                                <strong>Pago Contraentrega</strong>
+                                            </span>
+                                        }
+                                        value="contraentrega"
+                                        checked={metodoPago === "contraentrega"}
+                                        onChange={(e) => setMetodoPago(e.target.value)}
+                                    />
+
+                                    {metodoPago === "contraentrega" && (
+                                        <div className="mt-3 p-3 bg-light rounded">
+                                            <h6 className="mb-3">Datos de entrega</h6>
+                                            <Form.Group className="mb-3">
+                                                <Form.Label className="fw-medium">
+                                                    Nombre de quien recibe <span className="text-danger">*</span>
+                                                </Form.Label>
+                                                <Form.Control
+                                                    type="text"
+                                                    value={nombreReceptor}
+                                                    onChange={handleNombreChange}
+                                                    required
+                                                    placeholder="Ej: Juan Pérez"
+                                                    maxLength={100}
+                                                    pattern="[a-záéíóúñA-ZÁÉÍÓÚÑ\s'-]+"
+                                                />
+                                            </Form.Group>
+
+                                            <Form.Group className="mb-3">
+                                                <Form.Label className="fw-medium">
+                                                    Teléfono de contacto <span className="text-danger">*</span>
+                                                </Form.Label>
+                                                <Form.Control
+                                                    type="tel"
+                                                    value={telefonoEntrega}
+                                                    onChange={handleTelefonoChange}
+                                                    required
+                                                    placeholder="Ej: 3001234567"
+                                                    maxLength={10}
+                                                />
+                                            </Form.Group>
+
+                                            <Form.Group>
+                                                <Form.Label className="fw-medium">
+                                                    Dirección de entrega <span className="text-danger">*</span>
+                                                </Form.Label>
+                                                <Form.Control
+                                                    as="textarea"
+                                                    rows={2}
+                                                    value={direccionEntrega}
+                                                    onChange={(e) => setDireccionEntrega(e.target.value)}
+                                                    required
+                                                    placeholder="Ej: Calle 123 #45-67, Apto 301"
+                                                    maxLength={250}
+                                                />
                                             </Form.Group>
                                         </div>
                                     )}
-                                </div>
-                            </div>
-
-                            {/* Características */}
-                            {!traePrenda && (
-                                <div className="card shadow-sm mb-3">
-                                    <div className="card-header bg-light">
-                                        <h6 className="mb-0">Características de la Prenda</h6>
-                                    </div>
-                                    <div className="card-body">
-                                        <Row className="g-3">
-                                            {coloresDisponibles.length > 0 && (
-                                                <Col md={4}>
-                                                    <Form.Group>
-                                                        <Form.Label className="fw-medium">
-                                                            Color <span className="text-danger">*</span>
-                                                        </Form.Label>
-                                                        <Form.Select
-                                                            value={colorID}
-                                                            onChange={(e) => setColorID(e.target.value)}
-                                                            required
-                                                        >
-                                                            <option value="">Seleccionar color...</option>
-                                                            {coloresDisponibles.map(c => {
-                                                                const stock = getStockPorColor(c.ColorID);
-                                                                return (
-                                                                    <option key={c.ColorID} value={c.ColorID} disabled={stock <= 0}>
-                                                                        {c.Nombre} {stock > 0 ? `(Stock: ${stock})` : `(Sin stock)`}
-                                                                    </option>
-                                                                );
-                                                            })}
-                                                        </Form.Select>
-                                                    </Form.Group>
-                                                </Col>
-                                            )}
-
-                                            {tallasDisponibles.length > 0 && (
-                                                <Col md={4}>
-                                                    <Form.Group>
-                                                        <Form.Label className="fw-medium">
-                                                            Talla <span className="text-danger">*</span>
-                                                        </Form.Label>
-                                                        <Form.Select
-                                                            value={tallaID}
-                                                            onChange={(e) => setTallaID(e.target.value)}
-                                                            required
-                                                        >
-                                                            <option value="">Seleccionar talla...</option>
-                                                            {tallasDisponibles.map(t => {
-                                                                const stock = getStockPorTalla(t.TallaID);
-                                                                return (
-                                                                    <option key={t.TallaID} value={t.TallaID} disabled={stock <= 0}>
-                                                                        {t.Nombre} - ${t.Precio?.toLocaleString()}
-                                                                        {stock > 0 ? ` (Stock: ${stock})` : ` (Sin stock)`}
-                                                                    </option>
-                                                                );
-                                                            })}
-                                                        </Form.Select>
-                                                    </Form.Group>
-                                                </Col>
-                                            )}
-
-                                            <Col md={4}>
-                                                <Form.Group>
-                                                    <Form.Label className="fw-medium">
-                                                        Cantidad <span className="text-danger">*</span>
-                                                    </Form.Label>
-                                                    <Form.Control
-                                                        type="number"
-                                                        min="1"
-                                                        value={cantidad}
-                                                        onChange={(e) => setCantidad(e.target.value)}
-                                                        required
-                                                    />
-                                                    {/* ✅ INDICADOR DE STOCK */}
-                                                    {!traePrenda && (
-                                                        <Form.Text className="text-muted">
-                                                            {(() => {
-                                                                const validacion = validarStockDisponible();
-                                                                if (validacion.valido && validacion.stockDisponible !== undefined) {
-                                                                    return `Stock disponible: ${validacion.stockDisponible} unidades`;
-                                                                }
-                                                                return null;
-                                                            })()}
-                                                        </Form.Text>
-                                                    )}
-                                                </Form.Group>
-                                            </Col>
-
-                                            {telasDisponibles.length > 0 && (
-                                                <Col md={12}>
-                                                    <Form.Group>
-                                                        <Form.Label className="fw-medium">
-                                                            Tipo de Tela <span className="text-danger">*</span>
-                                                        </Form.Label>
-                                                        <Form.Select
-                                                            value={telaID}
-                                                            onChange={(e) => setTelaID(e.target.value)}
-                                                            required
-                                                        >
-                                                            <option value="">Seleccionar tela...</option>
-                                                            {telasDisponibles.map(t => {
-                                                                const stock = getStockPorTela(t.InsumoID);
-                                                                return (
-                                                                    <option key={t.InsumoID} value={t.InsumoID} disabled={stock <= 0}>
-                                                                        {t.Nombre} - +${t.PrecioTela?.toLocaleString()}
-                                                                        {stock > 0 ? ` (Stock: ${stock})` : ` (Sin stock)`}
-                                                                    </option>
-                                                                );
-                                                            })}
-                                                        </Form.Select>
-                                                    </Form.Group>
-                                                </Col>
-                                            )}
-
-                                            {/* Alertas cuando no hay opciones disponibles */}
-                                            {coloresDisponibles.length === 0 && (
-                                                <Col md={12}>
-                                                    <Alert variant="info" className="mb-0">
-                                                        <small>Este producto no requiere selección de color.</small>
-                                                    </Alert>
-                                                </Col>
-                                            )}
-                                            {tallasDisponibles.length === 0 && (
-                                                <Col md={12}>
-                                                    <Alert variant="info" className="mb-0">
-                                                        <small>Este producto no requiere selección de talla.</small>
-                                                    </Alert>
-                                                </Col>
-                                            )}
-                                            {telasDisponibles.length === 0 && (
-                                                <Col md={12}>
-                                                    <Alert variant="info" className="mb-0">
-                                                        <small>Este producto no requiere selección de tela.</small>
-                                                    </Alert>
-                                                </Col>
-                                            )}
-                                        </Row>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Diseños */}
-                            <div className="card shadow-sm mb-3">
-                                <div className="card-header bg-light">
-                                    <h6 className="mb-0">Diseños Personalizados</h6>
-                                </div>
-                                <div className="card-body">
-                                    <div className="p-3 rounded mb-3" style={{ backgroundColor: '#f8f9fa', border: '2px dashed #dee2e6' }}>
-                                        <h6 className="mb-3">{editandoIndex !== null ? "Editar" : "Nuevo"} Diseño</h6>
-
-                                        <Row className="g-3 mb-3">
-                                            <Col md={6}>
-                                                <Form.Group>
-                                                    <Form.Label className="fw-medium">Técnica</Form.Label>
-                                                    <Form.Select value={tecnicaID} onChange={(e) => setTecnicaID(e.target.value)}>
-                                                        <option value="">Seleccionar...</option>
-                                                        {tecnicas.map(t => (
-                                                            <option key={t.TecnicaID} value={t.TecnicaID}>{t.Nombre}</option>
-                                                        ))}
-                                                    </Form.Select>
-                                                </Form.Group>
-                                            </Col>
-                                            <Col md={6}>
-                                                <Form.Group>
-                                                    <Form.Label className="fw-medium">Parte de la prenda</Form.Label>
-                                                    <Form.Select value={parteID} onChange={(e) => setParteID(e.target.value)}>
-                                                        <option value="">Seleccionar...</option>
-                                                        {partes.map(p => (
-                                                            <option key={p.ParteID} value={p.ParteID}>{p.Nombre}</option>
-                                                        ))}
-                                                    </Form.Select>
-                                                </Form.Group>
-                                            </Col>
-                                            <Col md={6}>
-                                                <Form.Group>
-                                                    <Form.Label className="fw-medium">Subparte (opcional)</Form.Label>
-                                                    <Form.Control type="text" value={subparteDescripcion}
-                                                        onChange={(e) => setSubparteDescripcion(e.target.value)}
-                                                        placeholder="Ej: Superior izquierdo" />
-                                                </Form.Group>
-                                            </Col>
-                                            <Col md={6}>
-                                                <Form.Group>
-                                                    <Form.Label className="fw-medium">Archivo del diseño</Form.Label>
-                                                    <Form.Control type="file" accept="image/*"
-                                                        onChange={(e) => setArchivoDiseno(e.target.files[0])} />
-                                                    {archivoDiseno && (
-                                                        <small className="text-success d-block mt-1">✓ {archivoDiseno.name}</small>
-                                                    )}
-                                                </Form.Group>
-                                            </Col>
-                                            <Col md={12}>
-                                                <Form.Group>
-                                                    <Form.Label className="fw-medium">Observaciones</Form.Label>
-                                                    <Form.Control as="textarea" rows={2} value={observacionDiseno}
-                                                        onChange={(e) => setObservacionDiseno(e.target.value)}
-                                                        placeholder="Ej: Logo azul marino, tamaño 10cm x 10cm" />
-                                                </Form.Group>
-                                            </Col>
-                                        </Row>
-
-                                        <div className="d-flex gap-2">
-                                            {editandoIndex !== null && (
-                                                <Button variant="secondary" size="sm" onClick={resetCamposDiseno}>Cancelar</Button>
-                                            )}
-                                            <Button variant={editandoIndex !== null ? "warning" : "success"} size="sm"
-                                                onClick={handleAgregarOActualizarDiseno}>
-                                                <FaPlus className="me-1" />
-                                                {editandoIndex !== null ? "Actualizar" : "Agregar"} diseño
-                                            </Button>
-                                        </div>
-                                    </div>
-
-                                    {disenos.length > 0 ? (
-                                        <Table striped bordered hover size="sm" responsive>
-                                            <thead className="table-light">
-                                                <tr>
-                                                    <th>Técnica</th>
-                                                    <th>Parte</th>
-                                                    <th>Subparte</th>
-                                                    <th>Diseño</th>
-                                                    <th>Acciones</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {disenos.map((d, i) => (
-                                                    <tr key={i}>
-                                                        <td>{d.TecnicaNombre}</td>
-                                                        <td>{d.ParteNombre}</td>
-                                                        <td>{d.SubparteDescripcion || "—"}</td>
-                                                        <td>
-                                                            {d.Archivo ? (
-                                                                <span className="text-success">✓ {d.Archivo.name}</span>
-                                                            ) : (
-                                                                <span className="text-muted">Sin archivo</span>
-                                                            )}
-                                                        </td>
-                                                        <td>
-                                                            <div className="d-flex gap-1">
-                                                                <Button variant="outline-primary" size="sm"
-                                                                    onClick={() => handlePreviewDiseno(d.Archivo)} disabled={!d.Archivo}>
-                                                                    <FaEye />
-                                                                </Button>
-                                                                <Button variant="outline-warning" size="sm"
-                                                                    onClick={() => handleEditarDiseno(i)}>
-                                                                    <FaEdit />
-                                                                </Button>
-                                                                <Button variant="outline-danger" size="sm"
-                                                                    onClick={() => handleEliminarDiseno(i)}>
-                                                                    <FaTrash />
-                                                                </Button>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </Table>
-                                    ) : (
-                                        <Alert variant="info" className="mb-0">
-                                            <small>No hay diseños agregados. Puedes continuar sin diseño personalizado.</small>
-                                        </Alert>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Observaciones */}
-                            <div className="card shadow-sm mb-3">
-                                <div className="card-header bg-light">
-                                    <h6 className="mb-0">Observaciones Adicionales</h6>
-                                </div>
-                                <div className="card-body">
-                                    <Form.Control as="textarea" rows={3} value={observacionesGenerales}
-                                        onChange={(e) => setObservacionesGenerales(e.target.value)}
-                                        placeholder="Fecha de entrega deseada, detalles adicionales, etc." />
-                                </div>
-                            </div>
+                                </Card.Body>
+                            </Card>
 
                             {/* Botones */}
                             <div className="d-flex gap-3 justify-content-end">
-                                <Button variant="secondary" onClick={() => navigate("/productosLanding")} disabled={cargando}>
+                                <Button
+                                    variant="secondary"
+                                    onClick={() => navigate("/productosLanding")}
+                                    disabled={cargando}
+                                >
                                     Cancelar
                                 </Button>
-                                <Button variant="success" type="submit" disabled={cargando}>
+                                <Button
+                                    variant="success"
+                                    type="submit"
+                                    disabled={cargando}
+                                    className="d-flex align-items-center gap-2"
+                                >
                                     {cargando ? (
                                         <>
-                                            <span className="spinner-border spinner-border-sm me-2" />
-                                            Enviando...
+                                            <span className="spinner-border spinner-border-sm" />
+                                            Procesando...
                                         </>
                                     ) : (
-                                        "Enviar Cotización"
+                                        <>
+                                            <FaShoppingCart />
+                                            Confirmar Pedido
+                                        </>
                                     )}
                                 </Button>
                             </div>
                         </Col>
                     </Row>
                 </Form>
-
-                {/* Modales */}
-                <Modal show={showProductPreview} onHide={() => setShowProductPreview(false)} centered size="lg">
-                    <Modal.Header closeButton>
-                        <Modal.Title>{producto?.Nombre}</Modal.Title>
-                    </Modal.Header>
-                    <Modal.Body className="text-center">
-                        {previewSrc && <img src={previewSrc} alt="Preview" style={{ maxWidth: '100%', maxHeight: '70vh' }} />}
-                    </Modal.Body>
-                </Modal>
-
-                <Modal show={showDesignPreview} onHide={() => {
-                    if (previewSrc) URL.revokeObjectURL(previewSrc);
-                    setShowDesignPreview(false);
-                }} centered size="lg">
-                    <Modal.Header closeButton>
-                        <Modal.Title>Vista Previa del Diseño</Modal.Title>
-                    </Modal.Header>
-                    <Modal.Body className="text-center">
-                        {previewSrc && <img src={previewSrc} alt="Preview diseño" style={{ maxWidth: '100%', maxHeight: '70vh' }} />}
-                    </Modal.Body>
-                </Modal>
             </Container>
 
             <FooterComponent />

@@ -51,8 +51,8 @@ const RegistroLanding = () => {
         if (!/^\d+$/.test(valor)) {
             return "El documento solo debe contener números";
         }
-        if (valor.length < 6 || valor.length > 10) {
-            return "El documento debe tener entre 6 y 10 dígitos";
+        if (valor.length < 7 || valor.length > 10) {
+            return "El documento debe tener entre 7 y 10 dígitos";
         }
         return "";
     };
@@ -74,14 +74,22 @@ const RegistroLanding = () => {
         if (!valor.trim()) {
             return "El teléfono es requerido";
         }
-        if (!/^\d+$/.test(valor)) {
-            return "El teléfono solo debe contener números";
+
+        // Permite solo números, espacios y guiones
+        if (!/^[\d\s-]+$/.test(valor)) {
+            return "El teléfono solo puede contener números, espacios o guiones";
         }
-        if (valor.length < 7 || valor.length > 10) {
+
+        // Quita espacios y guiones para validar dígitos reales
+        const soloNumeros = valor.replace(/[\s-]/g, "");
+
+        if (soloNumeros.length < 7 || soloNumeros.length > 10) {
             return "El teléfono debe tener entre 7 y 10 dígitos";
         }
+
         return "";
     };
+
 
     // Validación de dirección
     const validarDireccion = (valor) => {

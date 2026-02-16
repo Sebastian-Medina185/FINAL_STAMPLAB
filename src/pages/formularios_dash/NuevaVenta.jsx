@@ -37,6 +37,7 @@ export default function NuevaVenta({ onClose, ventaEdit }) {
     const [total, setTotal] = useState(0);
     const [clienteSeleccionado, setClienteSeleccionado] = useState("");
 
+
     // Carga inicial
     useEffect(() => {
         const token = localStorage.getItem("token");
@@ -403,6 +404,10 @@ export default function NuevaVenta({ onClose, ventaEdit }) {
     //     }
     // };
 
+    // En la función generarVenta, simplifica el objeto venta:
+
+    // Reemplaza SOLO la función generarVenta en NuevaVenta.jsx
+
     const generarVenta = async () => {
         if (!clienteSeleccionado) {
             await Swal.fire({
@@ -432,11 +437,12 @@ export default function NuevaVenta({ onClose, ventaEdit }) {
             InventarioID: p.InventarioID
         }));
 
+        // SIN MÉTODO DE PAGO (ventas presenciales del dashboard)
         const venta = {
             DocumentoID: clienteSeleccionado,
             Subtotal: parseFloat(subtotal.toFixed(2)),
             Total: parseFloat(total.toFixed(2)),
-            EstadoID: modoEdicion ? ventaEdit.EstadoID : 8, // 8 = Pendiente
+            EstadoID: modoEdicion ? ventaEdit.EstadoID : 9, // 9 = Pagada (venta presencial)
             detalles
         };
 
@@ -444,8 +450,7 @@ export default function NuevaVenta({ onClose, ventaEdit }) {
             const token = localStorage.getItem('token');
 
             if (modoEdicion) {
-                // Actualizar venta existente
-                const response = await axios.put(
+                await axios.put(
                     `http://localhost:3000/api/ventas/${ventaEdit.VentaID}`,
                     venta,
                     { headers: { Authorization: `Bearer ${token}` } }
@@ -462,7 +467,6 @@ export default function NuevaVenta({ onClose, ventaEdit }) {
                     confirmButtonText: 'Entendido'
                 });
             } else {
-                // Crear nueva venta
                 const response = await axios.post(
                     'http://localhost:3000/api/ventas',
                     venta,
@@ -471,13 +475,35 @@ export default function NuevaVenta({ onClose, ventaEdit }) {
 
                 const ventaCreada = response.data?.venta || response.data;
 
+                // 🔹 BUSCAR EL NOMBRE DEL CLIENTE CORRECTAMENTE
+                const clienteNombre = usuarios.find(u => u.DocumentoID === parseInt(clienteSeleccionado))?.Nombre || 'Cliente';
+
                 await Swal.fire({
                     icon: 'success',
-                    title: '¡Venta registrada exitosamente!'
+                    title: '¡Venta registrada exitosamente!',
+                    html: `
+                    <div style="text-align: left; padding: 10px;">
+                        <p><strong>Número de venta:</strong> #${ventaCreada.VentaID || 'N/A'}</p>
+                        <p><strong>Cliente:</strong> ${clienteNombre}</p>
+                        <p><strong>Productos:</strong> ${productosAgregados.length} item(s)</p>
+                        <hr style="margin: 10px 0;">
+                        <p style="font-size: 1.2rem; color: #28a745;">
+                            <strong>Total:</strong> $${total.toLocaleString()}
+                        </p>
+                        <p class="text-muted" style="font-size: 0.9rem; margin-top: 10px;">
+                            Stock descontado automáticamente
+                        </p>
+                        <p class="text-muted" style="font-size: 0.85rem; margin-top: 5px;">
+                            Venta presencial sin método de pago
+                        </p>
+                    </div>
+                `,
+                    confirmButtonColor: '#28a745',
+                    confirmButtonText: 'Ver ventas'
                 });
             }
 
-            // Cerrar formulario y volver a la tabla
+            // Cerrar formulario
             if (onClose) {
                 onClose();
             } else {
@@ -486,7 +512,6 @@ export default function NuevaVenta({ onClose, ventaEdit }) {
         } catch (err) {
             console.error('Error completo:', err.response?.data || err);
 
-            // ALERTAS DE ERROR ESPECÍFICAS
             if (err.response?.data?.error?.includes('Stock insuficiente') ||
                 err.response?.data?.error?.includes('stock')) {
                 await Swal.fire({

@@ -65,7 +65,6 @@ export const updateCotizacion = async (cotizacionID, data) => {
 };
 
 
-
 export const createCotizacionInteligente = async (data) => {
     const response = await fetch('http://localhost:3000/api/cotizaciones/inteligente', {
         method: 'POST',
@@ -73,4 +72,28 @@ export const createCotizacionInteligente = async (data) => {
         body: JSON.stringify(data)
     });
     return await response.json();
+};
+
+
+// Cancelar cotización (devuelve stock si es necesario)
+export const cancelarCotizacion = async (cotizacionID) => {
+    try {
+        const response = await axios.put(`${API_URL}/${cotizacionID}/cancelar`);
+        return response.data;
+    } catch (error) {
+        console.error("Error al cancelar cotización:", error);
+        throw error;
+    }
+};
+
+
+// Convertir cotización a venta
+export const convertirCotizacionAVenta = async (cotizacionID) => {
+    try {
+        const response = await axios.post(`${API_URL}/${cotizacionID}/convertir-venta`);
+        return response.data;
+    } catch (error) {
+        console.error("Error al convertir cotización:", error);
+        throw error;
+    }
 };

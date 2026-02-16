@@ -288,7 +288,7 @@ const Insumos = () => {
                   <td className="fw-medium">{insumo.Nombre}</td>
                   <td>
                     <span className="badge bg-info text-dark">
-                      {insumo.Tipo || 'Otro'}
+                      {insumo.Tipo}
                     </span>
                   </td>
                   <td>{insumo.Stock}</td>
@@ -390,7 +390,7 @@ const Insumos = () => {
                       <label className="text-muted mb-1 fs-6">Tipo</label>
                       <p className="mb-0 fs-6">
                         <span className="badge bg-info text-dark">
-                          {selectedInsumo.Tipo || 'Otro'}
+                          {selectedInsumo.Tipo}
                         </span>
                       </p>
                     </div>

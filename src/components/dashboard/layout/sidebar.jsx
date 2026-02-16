@@ -1,7 +1,8 @@
 import {
     FaUsers, FaClipboardList, FaBox, FaTshirt, FaPalette,
     FaRuler, FaChartBar, FaCogs, FaUserCog, FaTools,
-    FaShoppingCart, FaWarehouse, FaChartLine, FaBars, FaClock
+    FaShoppingCart, FaWarehouse, FaChartLine, FaBars, FaClock,
+    FaChevronRight // Importar ícono de flecha
 } from "react-icons/fa";
 import { Link, useLocation } from "react-router-dom";
 import { useState } from "react";
@@ -21,6 +22,7 @@ const menuItems = [
         icon: <FaUserCog className="me-2" />,
         items: [
             { to: "/dashboard/usuarios", label: "Usuarios", icon: <FaUsers className="me-2" /> },
+            { to: "/dashboard/clientes", label: "Clientes", icon: <FaUsers className="me-2" /> },
         ]
     },
     {
@@ -36,8 +38,8 @@ const menuItems = [
         key: "ventas",
         icon: <FaShoppingCart className="me-2" />,
         items: [
-            { to: "/dashboard/ventas-pendientes", label: "Ventas Pendientes", icon: <FaClock className="me-2" /> },
-            { to: "/dashboard/ventas", label: "Ventas", icon: <FaBox className="me-2" /> },
+            { to: "/dashboard/ventas-pendientes", label: "Pedidos Pendientes", icon: <FaClock className="me-2" /> },
+            { to: "/dashboard/ventas", label: "Pedidos", icon: <FaBox className="me-2" /> },
             { to: "/dashboard/cotizaciones", label: "Cotizaciones", icon: <FaClipboardList className="me-2" /> },
             { to: "/dashboard/productos", label: "Productos", icon: <FaBox className="me-2" /> },
         ]
@@ -80,7 +82,7 @@ const menuItems = [
 
 const Sidebar = () => {
     const location = useLocation();
-    const [open, setOpen] = useState("ventas"); // Cambié el default a "ventas" para que se vea abierto
+    const [open, setOpen] = useState("ventas"); // Default: "ventas" abierto
     const [collapsed, setCollapsed] = useState(false);
 
     const handleToggle = (key) => {
@@ -157,14 +159,16 @@ const Sidebar = () => {
                                 {group.icon}
                                 {!collapsed && group.title}
                             </span>
+                            
+                            {/* 🆕 FLECHA ANIMADA */}
                             {!collapsed && (
-                                <span
+                                <FaChevronRight
                                     style={{
-                                        fontSize: 18,
-                                        transition: "transform 0.2s",
+                                        fontSize: 14,
+                                        transition: "transform 0.3s ease",
                                         transform: open === group.key ? "rotate(90deg)" : "rotate(0deg)"
                                     }}
-                                ></span>
+                                />
                             )}
                         </button>
 

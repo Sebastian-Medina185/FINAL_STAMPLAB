@@ -5,6 +5,7 @@ import Swal from 'sweetalert2';
 import NuevaVenta from "./formularios_dash/NuevaVenta";
 import { getVentas, getVentaById, updateEstadoVenta, deleteVenta } from "../Services/api-ventas/ventas";
 import { getEstadosVenta } from "../Services/api-ventas/estados";
+import ModalDetalleVenta from './ModalDetalleVenta';
 
 const Ventas = () => {
     const [showForm, setShowForm] = useState(false);
@@ -18,134 +19,6 @@ const Ventas = () => {
     const [estadosVenta, setEstadosVenta] = useState([]);
     const [estadoSeleccionado, setEstadoSeleccionado] = useState("");
     const [filtro, setFiltro] = useState("");
-
-
-
-    const generarVenta = async () => {
-        if (!clienteSeleccionado) {
-            await Swal.fire({
-                icon: 'warning',
-                title: 'Cliente requerido',
-                text: 'Por favor selecciona un cliente'
-            });
-            return;
-        }
-
-        if (productosAgregados.length === 0) {
-            await Swal.fire({
-                icon: 'warning',
-                title: 'Sin productos',
-                text: 'Debes agregar al menos un producto a la venta'
-            });
-            return;
-        }
-
-        const detalles = productosAgregados.map(p => ({
-            ProductoID: p.ProductoID,
-            Cantidad: p.Cantidad,
-            PrecioUnitario: parseFloat(p.PrecioUnitario),
-            ColorID: p.ColorID,
-            TallaID: p.TallaID,
-            TelaID: p.TelaID ?? null,
-            InventarioID: p.InventarioID
-        }));
-
-        const venta = {
-            DocumentoID: clienteSeleccionado,
-            Subtotal: parseFloat(subtotal.toFixed(2)),
-            Total: parseFloat(total.toFixed(2)),
-            EstadoID: modoEdicion ? ventaEdit.EstadoID : 8, // 8 = Pendiente
-            detalles
-        };
-
-        try {
-            const token = localStorage.getItem('token');
-
-            if (modoEdicion) {
-                // Actualizar venta existente
-                const response = await axios.put(
-                    `http://localhost:3000/api/ventas/${ventaEdit.VentaID}`,
-                    venta,
-                    { headers: { Authorization: `Bearer ${token}` } }
-                );
-
-                await Swal.fire({
-                    icon: 'success',
-                    title: '¡Venta actualizada!',
-                    html: `
-                    <p>La venta <strong>#${ventaEdit.VentaID}</strong> se ha actualizado correctamente</p>
-                    <p class="mt-2"><strong>Total:</strong> $${total.toLocaleString()}</p>
-                `,
-                    confirmButtonColor: '#28a745',
-                    confirmButtonText: 'Entendido'
-                });
-            } else {
-                // Crear nueva venta
-                const response = await axios.post(
-                    'http://localhost:3000/api/ventas',
-                    venta,
-                    { headers: { Authorization: `Bearer ${token}` } }
-                );
-
-                const ventaCreada = response.data?.venta || response.data;
-
-                await Swal.fire({
-                    icon: 'success',
-                    title: '¡Venta registrada exitosamente!',
-                    html: `
-                    <div style="text-align: left; padding: 10px;">
-                        <p><strong>Número de venta:</strong> #${ventaCreada.VentaID || 'N/A'}</p>
-                        <p><strong>Cliente:</strong> ${usuarios.find(u => u.DocumentoID === clienteSeleccionado)?.Nombre || 'N/A'}</p>
-                        <p><strong>Productos:</strong> ${productosAgregados.length} item(s)</p>
-                        <hr style="margin: 10px 0;">
-                        <p style="font-size: 1.2rem; color: #28a745;">
-                            <strong>Total:</strong> $${total.toLocaleString()}
-                        </p>
-                        <p class="text-muted" style="font-size: 0.9rem; margin-top: 10px;">
-                            El stock ha sido descontado automáticamente
-                        </p>
-                    </div>
-                `,
-                    confirmButtonColor: '#28a745',
-                    confirmButtonText: 'Ver ventas'
-                });
-            }
-
-            // Cerrar formulario y volver a la tabla
-            if (onClose) {
-                onClose();
-            } else {
-                navigate('/dashboard/ventas');
-            }
-        } catch (err) {
-            console.error('Error completo:', err.response?.data || err);
-
-            // ALERTAS DE ERROR ESPECÍFICAS
-            if (err.response?.data?.error?.includes('Stock insuficiente') ||
-                err.response?.data?.error?.includes('stock')) {
-                await Swal.fire({
-                    icon: 'error',
-                    title: 'Stock insuficiente',
-                    text: err.response.data.error,
-                    confirmButtonColor: '#d33'
-                });
-            } else if (err.response?.status === 404) {
-                await Swal.fire({
-                    icon: 'error',
-                    title: 'Error de datos',
-                    text: 'Uno o más productos no fueron encontrados',
-                    confirmButtonColor: '#d33'
-                });
-            } else {
-                await Swal.fire({
-                    icon: 'error',
-                    title: 'Error al procesar la venta',
-                    text: err.response?.data?.error || err.message || 'Ocurrió un error inesperado',
-                    confirmButtonColor: '#d33'
-                });
-            }
-        }
-    };
 
 
     // Toast configuración
@@ -351,7 +224,6 @@ const Ventas = () => {
             <NuevaVenta
                 onClose={handleCloseForm}
                 ventaEdit={ventaEdit}
-                generarVenta={generarVenta}
             />
         );
     }
@@ -499,7 +371,7 @@ const Ventas = () => {
                                                     >
                                                         <FaEye size={14} />
                                                     </button>
-                                                    <button
+                                                    {/* <button
                                                         className="btn btn-outline-warning btn-sm rounded-circle"
                                                         title="Editar venta"
                                                         onClick={() => handleEditar(venta)}
@@ -520,7 +392,7 @@ const Ventas = () => {
                                                         disabled={deletingId === venta.VentaID}
                                                     >
                                                         <FaTrash size={14} />
-                                                    </button>
+                                                    </button> */}
                                                 </div>
                                             </td>
                                         </tr>
@@ -533,145 +405,14 @@ const Ventas = () => {
             </div>
 
             {/* MODAL DE DETALLES */}
-            <Modal
-                show={showDetailModal}
-                onHide={() => setShowDetailModal(false)}
-                centered
-                size="lg"
-                style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
-            >
-                <div className="modal-content border-0 shadow" style={{ overflow: 'hidden' }}>
-                    {selectedVenta && (
-                        <>
-                            <div className="modal-header border-0 text-white"
-                                style={{
-                                    background: 'linear-gradient(135deg, #1976d2 0%, #64b5f6 100%)',
-                                    padding: '20px'
-                                }}>
-                                <div>
-                                    <h5 className="modal-title fw-bold mb-1">Detalles de la Venta</h5>
-                                    <p className="mb-0 opacity-75" style={{ fontSize: '0.9rem' }}>
-                                        Venta ID: {selectedVenta.VentaID}
-                                    </p>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="btn-close btn-close-white"
-                                    onClick={() => setShowDetailModal(false)}
-                                />
-                            </div>
+            {/* MODAL DE DETALLES - NUEVO */}
+            {showDetailModal && selectedVenta && (
+                <ModalDetalleVenta
+                    venta={selectedVenta}
+                    onClose={() => setShowDetailModal(false)}
+                />
+            )}
 
-                            <div className="modal-body p-4">
-                                <div className="row g-3">
-                                    {/* Cliente */}
-                                    <div className="col-md-6">
-                                        <div className="p-3 rounded-3" style={{ backgroundColor: '#f8f9fa' }}>
-                                            <label className="text-muted mb-1 fs-6">Cliente</label>
-                                            <h6 className="mb-0 fw-normal">
-                                                {selectedVenta.usuario?.Nombre || 'Sin nombre'}
-                                            </h6>
-                                        </div>
-                                    </div>
-
-                                    {/* Documento */}
-                                    <div className="col-md-6">
-                                        <div className="p-3 rounded-3" style={{ backgroundColor: '#f8f9fa' }}>
-                                            <label className="text-muted mb-1 fs-6">Documento</label>
-                                            <h6 className="mb-0 fw-normal">{selectedVenta.DocumentoID}</h6>
-                                        </div>
-                                    </div>
-
-                                    {/* Fecha */}
-                                    <div className="col-md-6">
-                                        <div className="p-3 rounded-3" style={{ backgroundColor: '#f8f9fa' }}>
-                                            <label className="text-muted mb-1 fs-6">Fecha de Venta</label>
-                                            <h6 className="mb-0 fw-normal">{formatearFecha(selectedVenta.FechaVenta)}</h6>
-                                        </div>
-                                    </div>
-
-                                    {/* Estado */}
-                                    <div className="col-md-6">
-                                        <div className="p-3 rounded-3" style={{ backgroundColor: '#f8f9fa' }}>
-                                            <label className="text-muted mb-1 fs-6">Estado</label>
-                                            <div>
-                                                <span className={`badge bg-${getEstadoBadge(selectedVenta.EstadoID).bg} px-3 py-2`}>
-                                                    {getEstadoBadge(selectedVenta.EstadoID).nombre}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Subtotal y Total */}
-                                    <div className="col-md-6">
-                                        <div className="p-3 rounded-3" style={{ backgroundColor: '#f8f9fa' }}>
-                                            <label className="text-muted mb-1 fs-6">Subtotal</label>
-                                            <h5 className="mb-0 text-primary">
-                                                ${parseFloat(selectedVenta.Subtotal || 0).toLocaleString()}
-                                            </h5>
-                                        </div>
-                                    </div>
-
-                                    <div className="col-md-6">
-                                        <div className="p-3 rounded-3" style={{ backgroundColor: '#d1f2eb' }}>
-                                            <label className="text-muted mb-1 fs-6">Total</label>
-                                            <h5 className="mb-0 text-success fw-bold">
-                                                ${parseFloat(selectedVenta.Total || 0).toLocaleString()}
-                                            </h5>
-                                        </div>
-                                    </div>
-
-                                    {/* Detalles de productos */}
-                                    <div className="col-12">
-                                        <div className="p-3 rounded-3" style={{ backgroundColor: '#f8f9fa' }}>
-                                            <label className="text-muted mb-2 fs-6">Productos</label>
-                                            {selectedVenta.detalles && selectedVenta.detalles.length > 0 ? (
-                                                <table className="table table-sm table-bordered">
-                                                    <thead className="table-light">
-                                                        <tr>
-                                                            <th>Producto</th>
-                                                            <th>Color</th>
-                                                            <th>Talla</th>
-                                                            <th>Cantidad</th>
-                                                            <th>Precio Unit.</th>
-                                                            <th>Subtotal</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                        {selectedVenta.detalles.map((det, i) => (
-                                                            <tr key={i}>
-                                                                <td>{det.producto?.Nombre || '-'}</td>
-                                                                <td>{det.color?.Nombre || '-'}</td>
-                                                                <td>{det.talla?.Nombre || '-'}</td>
-                                                                <td>{det.Cantidad}</td>
-                                                                <td>${parseFloat(det.PrecioUnitario).toLocaleString()}</td>
-                                                                <td className="fw-bold">
-                                                                    ${(det.Cantidad * parseFloat(det.PrecioUnitario)).toLocaleString()}
-                                                                </td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            ) : (
-                                                <p className="text-muted mb-0">No hay detalles disponibles</p>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="modal-footer border-0 d-flex justify-content-center pt-0">
-                                <button
-                                    type="button"
-                                    className="btn btn-danger px-4"
-                                    onClick={() => setShowDetailModal(false)}
-                                >
-                                    Cerrar
-                                </button>
-                            </div>
-                        </>
-                    )}
-                </div>
-            </Modal>
 
             {/* MODAL CAMBIAR ESTADO */}
             <Modal

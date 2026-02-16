@@ -14,7 +14,8 @@ const Productos = () => {
   const [productos, setProductos] = useState([]);
   const [colores, setColores] = useState([]);
   const [tallas, setTallas] = useState([]);
-  const [telas, setTelas] = useState([]); // 🆕 Estado para telas
+  const [telas, setTelas] = useState([]);
+  const [stockPorProducto, setStockPorProducto] = useState({}); // Estado para almacenar stock
 
   // Estados de búsqueda y UI
   const [busqueda, setBusqueda] = useState("");
@@ -38,19 +39,44 @@ const Productos = () => {
         getProductos(),
         getColores(),
         getTallas(),
-        getTelas() // 🆕 Importar getTelas desde atributos
+        getTelas()
       ]);
 
-      setProductos(productosRes.datos || productosRes);
+      const productosData = productosRes.datos || productosRes;
+      setProductos(productosData);
       setColores(coloresRes.datos || coloresRes);
       setTallas(tallasRes.datos || tallasRes);
-      setTelas(telasRes || []); // 🆕
+      setTelas(telasRes || []);
+
+      // Cargar stock de cada producto
+      await cargarStockProductos(productosData);
     } catch (error) {
       console.error("Error al cargar datos:", error);
       Swal.fire("Error", "No se pudieron cargar los datos", "error");
     } finally {
       setCargando(false);
     }
+  };
+
+  // Cargar stock total de todos los productos
+  const cargarStockProductos = async (productos) => {
+    const stockMap = {};
+    
+    await Promise.all(
+      productos.map(async (producto) => {
+        try {
+          const response = await getVariantesByProducto(producto.ProductoID);
+          const variantes = response.datos || response;
+          const stockTotal = variantes.reduce((total, v) => total + (v.Stock || 0), 0);
+          stockMap[producto.ProductoID] = stockTotal;
+        } catch (error) {
+          console.error(`Error al cargar stock del producto ${producto.ProductoID}:`, error);
+          stockMap[producto.ProductoID] = 0;
+        }
+      })
+    );
+    
+    setStockPorProducto(stockMap);
   };
 
   // Filtrar productos por búsqueda
@@ -137,16 +163,18 @@ const Productos = () => {
     setVariantes([]);
   };
 
-  const handleVerImagenModal = (producto) => {
-    setImagenModal(producto.ImagenProducto);
+  // 🆕 Función mejorada para ver imagen
+  const handleVerImagenModal = (imagenUrl) => {
+    if (imagenUrl) {
+      setImagenModal(imagenUrl);
+    }
   };
 
   const cerrarImagenModal = () => {
     setImagenModal(null);
   };
 
-
-  // 🔧 FUNCIONES AUXILIARES CORREGIDAS
+  // FUNCIONES AUXILIARES
   const obtenerNombreColor = (colorId) => {
     return colores.find(c => c.ColorID === colorId)?.Nombre || "—";
   };
@@ -168,13 +196,12 @@ const Productos = () => {
 
   const calcularPrecioTotal = (productoId, tallaId, telaId = null) => {
     const producto = productos.find(p => p.ProductoID === productoId);
-    const precioBase = parseFloat(producto?.PrecioBase) || 0; // ✅ parseFloat aquí
+    const precioBase = parseFloat(producto?.PrecioBase) || 0;
     const precioTalla = obtenerPrecioTalla(tallaId);
     const precioTela = obtenerPrecioTela(telaId);
 
-    return precioBase + precioTalla + precioTela; // Ahora sí suma correctamente
+    return precioBase + precioTalla + precioTela;
   };
-
 
   return (
     <div className="d-flex flex-column" style={{
@@ -228,13 +255,14 @@ const Productos = () => {
                 <th>Nombre</th>
                 <th>Descripción</th>
                 <th className="text-center">Precio Base</th>
+                <th className="text-center">Stock Total</th>
                 <th className="text-center">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {cargando ? (
                 <tr>
-                  <td colSpan="6" className="text-center py-4">
+                  <td colSpan="7" className="text-center py-4">
                     <div className="spinner-border spinner-border-sm text-primary" role="status">
                       <span className="visually-hidden">Cargando...</span>
                     </div>
@@ -246,16 +274,31 @@ const Productos = () => {
                   <tr key={producto.ProductoID}>
                     <td>{producto.ProductoID}</td>
                     <td>
+                      {/* 🆕 MOSTRAR MINIATURA DE IMAGEN */}
                       {producto.ImagenProducto ? (
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => handleVerImagenModal(producto)}
-                        >
-                          <FaEye className="me-1" />
-                          Ver Imagen
-                        </button>
+                        <img
+                          src={producto.ImagenProducto}
+                          alt={producto.Nombre}
+                          className="img-thumbnail"
+                          style={{
+                            width: 60,
+                            height: 60,
+                            objectFit: "cover",
+                            cursor: "pointer",
+                            transition: "transform 0.2s"
+                          }}
+                          onClick={() => handleVerImagenModal(producto.ImagenProducto)}
+                          onMouseEnter={(e) => e.target.style.transform = "scale(1.1)"}
+                          onMouseLeave={(e) => e.target.style.transform = "scale(1)"}
+                          title="Click para ampliar"
+                        />
                       ) : (
-                        <span className="text-muted">Sin imagen</span>
+                        <div
+                          className="bg-secondary bg-opacity-10 rounded d-flex align-items-center justify-content-center"
+                          style={{ width: 60, height: 60 }}
+                        >
+                          <small className="text-muted">Sin imagen</small>
+                        </div>
                       )}
                     </td>
                     <td className="fw-medium">{producto.Nombre}</td>
@@ -263,6 +306,18 @@ const Productos = () => {
                     <td className="text-center">
                       <span className="badge bg-success">
                         ${(producto.PrecioBase || 0).toLocaleString()}
+                      </span>
+                    </td>
+                    {/* COLUMNA DE STOCK TOTAL */}
+                    <td className="text-center">
+                      <span className={`badge ${
+                        stockPorProducto[producto.ProductoID] > 20 ? 'bg-success' :
+                        stockPorProducto[producto.ProductoID] > 0 ? 'bg-warning text-dark' :
+                        'bg-danger'
+                      }`}>
+                        {stockPorProducto[producto.ProductoID] !== undefined 
+                          ? stockPorProducto[producto.ProductoID] 
+                          : '...'}
                       </span>
                     </td>
                     <td>
@@ -294,7 +349,7 @@ const Productos = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="6" className="text-center py-4 text-muted">
+                  <td colSpan="7" className="text-center py-4 text-muted">
                     {busqueda
                       ? "No se encontraron productos con ese criterio"
                       : "No hay productos registrados. Haz clic en 'Agregar Producto' para comenzar"}
@@ -333,8 +388,15 @@ const Productos = () => {
                           <img
                             src={productoSeleccionado.ImagenProducto}
                             alt={productoSeleccionado.Nombre}
-                            className="img-fluid rounded"
-                            style={{ maxHeight: 200, objectFit: "cover", width: "100%" }}
+                            className="img-fluid rounded shadow-sm"
+                            style={{ 
+                              maxHeight: 200, 
+                              objectFit: "cover", 
+                              width: "100%",
+                              cursor: "pointer"
+                            }}
+                            onClick={() => handleVerImagenModal(productoSeleccionado.ImagenProducto)}
+                            title="Click para ampliar"
                           />
                         ) : (
                           <div
@@ -349,7 +411,6 @@ const Productos = () => {
                         <h5 className="fw-bold">{productoSeleccionado.Nombre}</h5>
                         <p className="text-muted">{productoSeleccionado.Descripcion || "Sin descripción"}</p>
 
-                        {/* 🆕 Mostrar Precio Base */}
                         <div className="alert alert-info mb-3">
                           <strong>Precio Base:</strong> ${(productoSeleccionado.PrecioBase || 0).toLocaleString()}
                           <br />
@@ -465,7 +526,7 @@ const Productos = () => {
         </div>
       )}
 
-      {/* Imagen modal producto */}
+      {/* Modal de Imagen Ampliada */}
       {imagenModal && (
         <div
           className="modal show d-block"
@@ -474,9 +535,20 @@ const Productos = () => {
           style={{
             backgroundColor: 'rgba(0,0,0,0.85)',
             backdropFilter: 'blur(4px)',
-            animation: 'fadeIn 0.3s ease'
+            animation: 'fadeIn 0.3s ease',
+            zIndex: 1060
           }}
         >
+          <style>{`
+            @keyframes fadeIn {
+              from { opacity: 0; }
+              to { opacity: 1; }
+            }
+            @keyframes scaleIn {
+              from { transform: scale(0.8); opacity: 0; }
+              to { transform: scale(1); opacity: 1; }
+            }
+          `}</style>
           <div
             className="modal-dialog modal-lg modal-dialog-centered"
             onClick={(e) => e.stopPropagation()}

@@ -78,28 +78,127 @@ const Usuarios = () => {
     // Función para eliminar usuario
     const handleEliminar = async (documentoID) => {
         try {
+            setLoading(true);
+
+            const cotizacionesResponse = await fetch(
+                `http://localhost:3000/api/cotizaciones/usuario/${documentoID}`
+            );
+            const cotizaciones = await cotizacionesResponse.json();
+
+            // Validar que no tenga cotizaciones (o que estén todas procesadas/canceladas)
+            const cotizacionesActivas = cotizaciones.filter(c => {
+                const estadoID = c.EstadoID || c.estado?.EstadoID;
+                // Estados que indican actividad: 1=Pendiente, 2=Aprobada
+                return estadoID === 1 || estadoID === 2;
+            });
+
+            if (cotizacionesActivas.length > 0) {
+                await Swal.fire({
+                    icon: 'warning',
+                    title: 'No se puede eliminar',
+                    html: `
+                    <div style="text-align: left; padding: 10px;">
+                        <p>Este usuario tiene <strong>${cotizacionesActivas.length} cotización(es) activa(s)</strong></p>
+                        <hr style="margin: 15px 0;">
+                        <p><strong>Cotizaciones activas:</strong></p>
+                        <ul style="margin: 10px 0;">
+                            ${cotizacionesActivas.map(c => `
+                                <li>Cotización #${c.CotizacionID} - ${c.estado?.Nombre || 'Pendiente'}</li>
+                            `).join('')}
+                        </ul>
+                        <hr style="margin: 15px 0;">
+                        <p class="text-muted" style="font-size: 0.9rem;">
+                            Solo puedes eliminar usuarios que no tengan cotizaciones pendientes o aprobadas.
+                        </p>
+                    </div>
+                `,
+                    confirmButtonText: 'Entendido',
+                    confirmButtonColor: '#ffc107'
+                });
+                setLoading(false);
+                return;
+            }
+
+            
+            const ventasResponse = await fetch(`http://localhost:3000/api/ventas`);
+            const todasLasVentas = await ventasResponse.json();
+
+            // Filtrar ventas de este usuario
+            const ventasUsuario = todasLasVentas.filter(v =>
+                v.DocumentoID === documentoID
+            );
+
+            // Validar que no tenga ventas activas (estados diferentes de Cancelada)
+            const ventasActivas = ventasUsuario.filter(v => {
+                const estadoID = v.EstadoID;
+                // Estado 11 = Cancelada (puedes ajustar según tu sistema)
+                return estadoID !== 11; // Cualquier estado que NO sea cancelada
+            });
+
+            if (ventasActivas.length > 0) {
+                await Swal.fire({
+                    icon: 'warning',
+                    title: 'No se puede eliminar',
+                    html: `
+                    <div style="text-align: left; padding: 10px;">
+                        <p>Este usuario tiene <strong>${ventasActivas.length} venta(s) registrada(s)</strong></p>
+                        <hr style="margin: 15px 0;">
+                        <p><strong>Ventas registradas:</strong></p>
+                        <ul style="margin: 10px 0;">
+                            ${ventasActivas.slice(0, 5).map(v => `
+                                <li>Venta #${v.VentaID} - $${(v.Total || 0).toLocaleString()}</li>
+                            `).join('')}
+                            ${ventasActivas.length > 5 ? `<li>... y ${ventasActivas.length - 5} más</li>` : ''}
+                        </ul>
+                        <hr style="margin: 15px 0;">
+                        <p class="text-muted" style="font-size: 0.9rem;">
+                            Solo puedes eliminar usuarios que no hayan realizado ninguna venta.
+                        </p>
+                    </div>
+                `,
+                    confirmButtonText: 'Entendido',
+                    confirmButtonColor: '#ffc107'
+                });
+                setLoading(false);
+                return;
+            }
+
+
             const result = await Swal.fire({
                 title: '¿Está seguro?',
-                text: "No podrá revertir esta acción",
+                html: `
+                <div style="text-align: left; padding: 10px;">
+                    <p>Está a punto de eliminar el usuario:</p>
+                    <div style="background-color: #f8f9fa; padding: 10px; border-radius: 6px; margin: 10px 0;">
+                        <p style="margin: 5px 0;"><strong>Documento:</strong> ${documentoID}</p>
+                    </div>
+                    <hr style="margin: 15px 0;">
+                    <p class="text-success" style="background-color: #d4edda; padding: 10px; border-radius: 6px;">
+                        ✓ Este usuario no tiene cotizaciones activas<br>
+                        ✓ Este usuario no tiene ventas registradas
+                    </p>
+                    <p style="margin-top: 10px; color: #dc3545; font-weight: 600;">
+                        Esta acción no se puede deshacer
+                    </p>
+                </div>
+            `,
                 icon: 'warning',
                 showCancelButton: true,
-                confirmButtonColor: '#3085d6',
-                cancelButtonColor: '#d33',
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#6c757d',
                 confirmButtonText: 'Sí, eliminar',
                 cancelButtonText: 'Cancelar'
             });
 
             if (result.isConfirmed) {
-                setLoading(true);
                 const response = await deleteUsuario(documentoID);
 
                 if (response.estado) {
                     await loadUsuarios();
 
-                    // Toast de éxito al eliminar
                     Toast.fire({
                         icon: 'success',
-                        title: 'Usuario eliminado correctamente'
+                        title: '✅ Usuario eliminado correctamente'
                     });
                 } else {
                     throw new Error(response.mensaje || 'Error al eliminar el usuario');
@@ -107,11 +206,23 @@ const Usuarios = () => {
             }
         } catch (error) {
             console.error("Error al eliminar usuario:", error);
-            Swal.fire({
-                icon: 'error',
-                title: 'Error',
-                text: error.response?.data?.mensaje || error.message || 'Error al eliminar el usuario'
-            });
+
+            // Manejo de errores específicos
+            if (error.response?.status === 400) {
+                await Swal.fire({
+                    icon: 'error',
+                    title: 'No se puede eliminar',
+                    text: error.response?.data?.mensaje || 'El usuario tiene registros asociados',
+                    confirmButtonColor: '#dc3545'
+                });
+            } else {
+                await Swal.fire({
+                    icon: 'error',
+                    title: 'Error',
+                    text: error.response?.data?.mensaje || error.message || 'Error al eliminar el usuario',
+                    confirmButtonColor: '#dc3545'
+                });
+            }
         } finally {
             setLoading(false);
         }

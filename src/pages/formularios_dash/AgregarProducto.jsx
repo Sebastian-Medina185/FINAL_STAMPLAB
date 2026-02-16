@@ -31,7 +31,7 @@ const AgregarProducto = () => {
     });
 
     const [productoOriginal, setProductoOriginal] = useState(null);
-
+    const [previewError, setPreviewError] = useState(false);
 
     const [colores, setColores] = useState([]);
     const [tallas, setTallas] = useState([]);
@@ -55,7 +55,7 @@ const AgregarProducto = () => {
         Estado: true
     });
 
-    // 🆕 FUNCIONES AUXILIARES CORREGIDAS
+    // FUNCIONES AUXILIARES CORREGIDAS
     const obtenerPrecioTalla = (tallaId) => {
         const talla = tallas.find(t => t.TallaID === parseInt(tallaId));
         return talla?.Precio ? parseFloat(talla.Precio) : 0;
@@ -74,7 +74,7 @@ const AgregarProducto = () => {
         const precioTalla = parseFloat(obtenerPrecioTalla(tallaId)) || 0;
         const precioTela = parseFloat(obtenerPrecioTela(telaId)) || 0;
 
-        return precioBase + precioTalla + precioTela; // 10000 + 2500 + 5000 = 17500
+        return precioBase + precioTalla + precioTela;
     };
 
 
@@ -93,7 +93,7 @@ const AgregarProducto = () => {
             const [coloresRes, tallasRes, telasRes] = await Promise.all([
                 getColores(),
                 getTallas(),
-                getTelas() // 🆕
+                getTelas()
             ]);
 
             setColores(coloresRes.datos || coloresRes);
@@ -132,14 +132,14 @@ const AgregarProducto = () => {
                 InventarioID: v.InventarioID,
                 ColorID: v.ColorID,
                 TallaID: v.TallaID,
-                TelaID: v.TelaID || null, // 🆕
+                TelaID: v.TelaID || null,
                 Stock: v.Stock,
                 Estado: v.Estado,
                 nombreColor: v.color?.Nombre,
                 nombreTalla: v.talla?.Nombre,
-                nombreTela: v.tela?.Nombre || 'Sin tela', // 🆕
+                nombreTela: v.tela?.Nombre || 'Sin tela',
                 precioTalla: v.talla?.Precio || 0,
-                precioTela: v.tela?.PrecioTela || 0, // 🆕
+                precioTela: v.tela?.PrecioTela || 0,
                 esExistente: true
             }));
 
@@ -167,6 +167,56 @@ const AgregarProducto = () => {
             ...prev,
             [name]: value
         }));
+        
+        if (name === "ImagenProducto") {
+            setPreviewError(false);
+        }
+    };
+
+    // Manejar carga de archivo de imagen
+    const handleFileChange = (e) => {
+        const file = e.target.files[0];
+        
+        if (!file) return;
+        
+        // Validar tipo de archivo
+        const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
+        if (!validTypes.includes(file.type)) {
+            Swal.fire({
+                icon: "error",
+                title: "Formato inválido",
+                text: "Solo se permiten imágenes (JPG, PNG, GIF, WEBP, SVG)"
+            });
+            return;
+        }
+        
+        // Validar tamaño (máximo 5MB)
+        if (file.size > 5 * 1024 * 1024) {
+            Swal.fire({
+                icon: "error",
+                title: "Archivo muy grande",
+                text: "La imagen no puede superar 5MB"
+            });
+            return;
+        }
+        
+        // Convertir a Base64
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            setProducto(prev => ({
+                ...prev,
+                ImagenProducto: reader.result
+            }));
+            setPreviewError(false);
+        };
+        reader.onerror = () => {
+            Swal.fire({
+                icon: "error",
+                title: "Error",
+                text: "Error al cargar la imagen"
+            });
+        };
+        reader.readAsDataURL(file);
     };
 
     const handleGuardarProducto = async (e) => {
@@ -205,7 +255,14 @@ const AgregarProducto = () => {
                 });
 
                 setProductoOriginal(JSON.parse(JSON.stringify(producto)));
+                setProductoCreado(nuevoProducto);
+                // 🆕 Cerrar automáticamente el modo edición
                 setEditandoDatosProducto(false);
+                
+                // 🆕 Scroll suave hacia arriba para mostrar la vista actualizada
+                setTimeout(() => {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }, 100);
             } else {
                 const response = await createProducto(producto);
                 nuevoProducto = response.datos || response.producto;
@@ -256,12 +313,12 @@ const AgregarProducto = () => {
         }
 
         const talla = tallas.find(t => t.TallaID === parseInt(TallaID));
-        const tela = TelaID ? telas.find(t => t.InsumoID === parseInt(TelaID)) : null; // 🆕
+        const tela = TelaID ? telas.find(t => t.InsumoID === parseInt(TelaID)) : null; 
 
         const varianteTemporal = {
             ColorID: parseInt(ColorID),
             TallaID: parseInt(TallaID),
-            TelaID: TelaID ? parseInt(TelaID) : null, // 🆕
+            TelaID: TelaID ? parseInt(TelaID) : null, 
             Stock: parseInt(Stock) || 0,
             Estado: nuevaVariante.Estado,
             nombreColor: colores.find(c => c.ColorID === parseInt(ColorID))?.Nombre,
@@ -395,7 +452,6 @@ const AgregarProducto = () => {
         setVariantes(prev => prev.filter((_, i) => i !== index));
     };
 
-    // 🆕 Guardar variantes CON TELA
     const handleGuardarVariantes = async () => {
         if (variantes.length === 0 && !modoEdicion) {
             const result = await Swal.fire({
@@ -420,12 +476,12 @@ const AgregarProducto = () => {
                     if (!original ||
                         original.Stock !== variante.Stock ||
                         original.Estado !== variante.Estado ||
-                        original.TelaID !== variante.TelaID) { // 🆕 Comparar tela también
+                        original.TelaID !== variante.TelaID) {
                         promesas.push(
                             updateVariante(variante.InventarioID, {
                                 Stock: variante.Stock,
                                 Estado: variante.Estado,
-                                TelaID: variante.TelaID // 🆕
+                                TelaID: variante.TelaID
                             })
                         );
                     }
@@ -435,7 +491,7 @@ const AgregarProducto = () => {
                             ProductoID: productoCreado.ProductoID,
                             ColorID: variante.ColorID,
                             TallaID: variante.TallaID,
-                            TelaID: variante.TelaID, // 🆕
+                            TelaID: variante.TelaID,
                             Stock: variante.Stock,
                             Estado: variante.Estado
                         })
@@ -529,6 +585,9 @@ const AgregarProducto = () => {
         );
     }
 
+    // Determinar si mostrar preview de imagen
+    const shouldShowPreview = producto.ImagenProducto && !previewError;
+
     return (
         <div
             style={{
@@ -601,7 +660,6 @@ const AgregarProducto = () => {
                                     required
                                 />
                             </div>
-
                             <div className="mb-3">
                                 <label className="form-label fw-medium">Descripción</label>
                                 <textarea
@@ -634,33 +692,42 @@ const AgregarProducto = () => {
                                 </small>
                             </div>
 
-                            <div className="mb-4">
+                            <div className="mb-3">
                                 <label className="form-label fw-medium">
                                     <FaImage className="me-2" />
-                                    URL de la Imagen
+                                    Cargar Imagen
                                 </label>
                                 <input
-                                    type="text"
+                                    type="file"
                                     className="form-control"
-                                    name="ImagenProducto"
-                                    value={producto.ImagenProducto}
-                                    onChange={handleProductoChange}
-                                    placeholder="https://ejemplo.com/imagen.jpg"
+                                    accept="image/jpeg,image/jpg,image/png,image/gif,image/webp,image/svg+xml"
+                                    onChange={handleFileChange}
                                 />
-                                {producto.ImagenProducto && (
-                                    <div className="mt-2">
-                                        <img
-                                            src={producto.ImagenProducto}
-                                            alt="Vista previa"
-                                            className="img-thumbnail"
-                                            style={{ maxWidth: 200, maxHeight: 200 }}
-                                            onError={(e) => {
-                                                e.target.style.display = 'none';
-                                            }}
-                                        />
-                                    </div>
-                                )}
+                                <small className="text-muted d-block mt-2">
+                                    Formatos: JPG, PNG, GIF, WEBP, SVG. Tamaño máximo: 5MB
+                                </small>
                             </div>
+
+                            {shouldShowPreview && (
+                                <div className="mb-4">
+                                    <div className="card">
+                                        <div className="card-header bg-primary text-white">
+                                            <small>Vista Previa</small>
+                                        </div>
+                                        <div className="card-body text-center">
+                                            <img
+                                                src={producto.ImagenProducto}
+                                                alt="Preview"
+                                                className="img-fluid rounded shadow-sm"
+                                                style={{ maxHeight: "250px", objectFit: "contain" }}
+                                                onError={() => {
+                                                    setPreviewError(true);
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
 
                             <div className="d-flex justify-content-end gap-2">
                                 <button
@@ -691,7 +758,7 @@ const AgregarProducto = () => {
                 </div>
             )}
 
-            {/* PASO 2: Variantes CON TELA */}
+            {/* PASO 2: Variantes */}
             {paso === 2 && productoCreado && (
                 <div className="card shadow-sm mx-auto" style={{ maxWidth: 1100 }}>
                     <div className="card-body p-4">
@@ -711,7 +778,15 @@ const AgregarProducto = () => {
                                 </div>
 
                                 {editandoDatosProducto ? (
-                                    <form onSubmit={handleGuardarProducto}>
+                                    <form onSubmit={handleGuardarProducto} style={{
+                                        animation: 'fadeIn 0.3s ease-in-out'
+                                    }}>
+                                        <style>{`
+                                            @keyframes fadeIn {
+                                                from { opacity: 0; transform: translateY(-10px); }
+                                                to { opacity: 1; transform: translateY(0); }
+                                            }
+                                        `}</style>
                                         <div className="mb-3">
                                             <label className="form-label fw-medium">Nombre</label>
                                             <input
@@ -747,22 +822,24 @@ const AgregarProducto = () => {
                                             />
                                         </div>
                                         <div className="mb-3">
-                                            <label className="form-label fw-medium">URL de la Imagen</label>
+                                            <label className="form-label fw-medium">Cargar Nueva Imagen</label>
                                             <input
-                                                type="text"
+                                                type="file"
                                                 className="form-control"
-                                                name="ImagenProducto"
-                                                value={producto.ImagenProducto}
-                                                onChange={handleProductoChange}
+                                                accept="image/jpeg,image/jpg,image/png,image/gif,image/webp,image/svg+xml"
+                                                onChange={handleFileChange}
                                             />
-                                            {producto.ImagenProducto && (
+                                            <small className="text-muted d-block mt-2">
+                                                Formatos: JPG, PNG, GIF, WEBP, SVG. Tamaño máximo: 5MB
+                                            </small>
+                                            {shouldShowPreview && (
                                                 <div className="mt-2">
                                                     <img
                                                         src={producto.ImagenProducto}
                                                         alt="Vista previa"
                                                         className="img-thumbnail"
                                                         style={{ maxWidth: 150, maxHeight: 150 }}
-                                                        onError={(e) => e.target.style.display = 'none'}
+                                                        onError={() => setPreviewError(true)}
                                                     />
                                                 </div>
                                             )}
@@ -787,12 +864,13 @@ const AgregarProducto = () => {
                                 ) : (
                                     <div className="row">
                                         <div className="col-md-3">
-                                            {producto.ImagenProducto ? (
+                                            {shouldShowPreview ? (
                                                 <img
                                                     src={producto.ImagenProducto}
                                                     alt={producto.Nombre}
                                                     className="img-fluid rounded"
                                                     style={{ maxHeight: 150, objectFit: "cover" }}
+                                                    onError={() => setPreviewError(true)}
                                                 />
                                             ) : (
                                                 <div
@@ -816,239 +894,239 @@ const AgregarProducto = () => {
                             </div>
                         </div>
 
-                        <h5 className="fw-bold mb-3">
-                            {modoEdicion ? "Gestionar Variantes" : "Agregar Variantes"}
-                        </h5>
+                        {/* SOLO MOSTRAR GESTIÓN DE VARIANTES SI NO SE ESTÁN EDITANDO DATOS DEL PRODUCTO */}
+                        {!editandoDatosProducto && (
+                            <>
+                                <h5 className="fw-bold mb-3">
+                                    {modoEdicion ? "Gestionar Variantes" : "Agregar Variantes"}
+                                </h5>
 
-                        {/* Formulario para agregar variante CON TELA */}
-                        <div className="card bg-light mb-4">
-                            <div className="card-body">
-                                <h6 className="fw-bold mb-3">Nueva Variante</h6>
-                                <div className="row g-3">
-                                    <div className="col-md-2">
-                                        <label className="form-label fw-medium">Color</label>
-                                        <select
-                                            className="form-select"
-                                            value={nuevaVariante.ColorID}
-                                            onChange={(e) =>
-                                                setNuevaVariante(prev => ({
-                                                    ...prev,
-                                                    ColorID: e.target.value
-                                                }))
-                                            }
-                                        >
-                                            <option value="">Seleccionar...</option>
-                                            {colores.map(color => (
-                                                <option key={color.ColorID} value={color.ColorID}>
-                                                    {color.Nombre}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
+                                {/* Formulario para agregar variante */}
+                                <div className="card bg-light mb-4">
+                                    <div className="card-body">
+                                        <h6 className="fw-bold mb-3">Nueva Variante</h6>
+                                        <div className="row g-3">
+                                            <div className="col-md-2">
+                                                <label className="form-label fw-medium">Color</label>
+                                                <select
+                                                    className="form-select"
+                                                    value={nuevaVariante.ColorID}
+                                                    onChange={(e) =>
+                                                        setNuevaVariante(prev => ({
+                                                            ...prev,
+                                                            ColorID: e.target.value
+                                                        }))
+                                                    }
+                                                >
+                                                    <option value="">Seleccionar...</option>
+                                                    {colores.map(color => (
+                                                        <option key={color.ColorID} value={color.ColorID}>
+                                                            {color.Nombre}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
 
-                                    <div className="col-md-2">
-                                        <label className="form-label fw-medium">Talla</label>
-                                        <select
-                                            className="form-select"
-                                            value={nuevaVariante.TallaID}
-                                            onChange={(e) =>
-                                                setNuevaVariante(prev => ({
-                                                    ...prev,
-                                                    TallaID: e.target.value
-                                                }))
-                                            }
-                                        >
-                                            <option value="">Seleccionar...</option>
-                                            {tallas.map(talla => (
-                                                <option key={talla.TallaID} value={talla.TallaID}>
-                                                    {talla.Nombre}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
+                                            <div className="col-md-2">
+                                                <label className="form-label fw-medium">Talla</label>
+                                                <select
+                                                    className="form-select"
+                                                    value={nuevaVariante.TallaID}
+                                                    onChange={(e) =>
+                                                        setNuevaVariante(prev => ({
+                                                            ...prev,
+                                                            TallaID: e.target.value
+                                                        }))
+                                                    }
+                                                >
+                                                    <option value="">Seleccionar...</option>
+                                                    {tallas.map(talla => (
+                                                        <option key={talla.TallaID} value={talla.TallaID}>
+                                                            {talla.Nombre}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
 
-                                    {/* 🆕 Selector de Tela */}
-                                    <div className="col-md-3">
-                                        <label className="form-label fw-medium">Tela</label>
-                                        <select
-                                            className="form-select"
-                                            value={nuevaVariante.TelaID}
-                                            onChange={(e) =>
-                                                setNuevaVariante(prev => ({
-                                                    ...prev,
-                                                    TelaID: e.target.value
-                                                }))
-                                            }
-                                        >
-                                            <option value="">Sin tela</option>
-                                            {telas.map(tela => (
-                                                <option key={tela.InsumoID} value={tela.InsumoID}>
-                                                    {tela.Nombre} (${parseFloat(tela.PrecioTela || 0).toLocaleString()})
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
+                                            <div className="col-md-3">
+                                                <label className="form-label fw-medium">Tela</label>
+                                                <select
+                                                    className="form-select"
+                                                    value={nuevaVariante.TelaID}
+                                                    onChange={(e) =>
+                                                        setNuevaVariante(prev => ({
+                                                            ...prev,
+                                                            TelaID: e.target.value
+                                                        }))
+                                                    }
+                                                >
+                                                    <option value="">Sin tela</option>
+                                                    {telas.map(tela => (
+                                                        <option key={tela.InsumoID} value={tela.InsumoID}>
+                                                            {tela.Nombre} (${parseFloat(tela.PrecioTela || 0).toLocaleString()})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
 
-                                    <div className="col-md-2">
-                                        <label className="form-label fw-medium">Stock</label>
-                                        <input
-                                            type="number"
-                                            className="form-control"
-                                            min="0"
-                                            value={nuevaVariante.Stock}
-                                            onChange={(e) =>
-                                                setNuevaVariante(prev => ({
-                                                    ...prev,
-                                                    Stock: e.target.value
-                                                }))
-                                            }
-                                        />
-                                    </div>
+                                            <div className="col-md-2">
+                                                <label className="form-label fw-medium">Stock</label>
+                                                <input
+                                                    type="number"
+                                                    className="form-control"
+                                                    min="0"
+                                                    value={nuevaVariante.Stock}
+                                                    onChange={(e) =>
+                                                        setNuevaVariante(prev => ({
+                                                            ...prev,
+                                                            Stock: e.target.value
+                                                        }))
+                                                    }
+                                                />
+                                            </div>
 
-                                    <div className="col-md-2">
-                                        <label className="form-label fw-medium">Estado</label>
-                                        <select
-                                            className="form-select"
-                                            value={nuevaVariante.Estado}
-                                            onChange={(e) =>
-                                                setNuevaVariante(prev => ({
-                                                    ...prev,
-                                                    Estado: e.target.value === "true"
-                                                }))
-                                            }
-                                        >
-                                            <option value="true">Disponible</option>
-                                            <option value="false">No disponible</option>
-                                        </select>
-                                    </div>
+                                            <div className="col-md-2">
+                                                <label className="form-label fw-medium">Estado</label>
+                                                <select
+                                                    className="form-select"
+                                                    value={nuevaVariante.Estado}
+                                                    onChange={(e) =>
+                                                        setNuevaVariante(prev => ({
+                                                            ...prev,
+                                                            Estado: e.target.value === "true"
+                                                        }))
+                                                    }
+                                                >
+                                                    <option value="true">Disponible</option>
+                                                    <option value="false">No disponible</option>
+                                                </select>
+                                            </div>
 
-                                    <div className="col-md-1 d-flex align-items-end">
-                                        <button
-                                            type="button"
-                                            className="btn btn-success w-100"
-                                            onClick={handleAgregarVariante}
-                                        >
-                                            <FaPlus />
-                                        </button>
+                                            <div className="col-md-1 d-flex align-items-end">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-success w-100"
+                                                    onClick={handleAgregarVariante}
+                                                >
+                                                    <FaPlus />
+                                                </button>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
-                        </div>
 
-                        {/* 🆕 Tabla de variantes CON TELA */}
-                        <h6 className="fw-bold mb-2">
-                            Variantes ({variantes.length})
-                        </h6>
+                                {/* Tabla de variantes */}
+                                <h6 className="fw-bold mb-2">
+                                    Variantes ({variantes.length})
+                                </h6>
 
-                        {variantes.length === 0 ? (
-                            <div className="alert alert-info">
-                                No hay variantes. Agrega al menos una combinación de color, talla y tela.
-                            </div>
-                        ) : (
-                            <div className="table-responsive mb-4">
-                                <table className="table table-sm table-bordered">
-                                    <thead className="table-light">
-                                        <tr>
-                                            <th>Color</th>
-                                            <th>Talla</th>
-                                            <th>Tela</th>
-                                            <th>Precio Total</th>
-                                            <th className="text-center">Stock</th>
-                                            <th className="text-center">Estado</th>
-                                            <th className="text-center">Acciones</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {variantes.map((variante, index) => (
-                                            <tr key={index}>
-                                                <td>{variante.nombreColor}</td>
-                                                <td>{variante.nombreTalla}</td>
-                                                <td>
-                                                    <span className={`badge ${variante.TelaID ? 'bg-info' : 'bg-secondary'}`}>
-                                                        {variante.nombreTela}
-                                                    </span>
-                                                </td>
-
-
-                                                <td className="text-success fw-medium">
-                                                    ${calcularPrecioTotal(variante.TallaID, variante.TelaID).toLocaleString()}
-                                                    <br />
-                                                    <small className="text-muted">
-                                                        (Base: ${parseFloat(productoCreado.PrecioBase || 0).toLocaleString()} +
-                                                        Talla: ${parseFloat(variante.precioTalla || obtenerPrecioTalla(variante.TallaID)).toLocaleString()} +
-                                                        Tela: ${parseFloat(variante.precioTela || obtenerPrecioTela(variante.TelaID)).toLocaleString()})
-                                                    </small>
-                                                </td>
-
-
-                                                <td className="text-center">
-                                                    <span className={`badge ${variante.Stock > 10 ? 'bg-success' :
-                                                        variante.Stock > 0 ? 'bg-warning text-dark' :
-                                                            'bg-danger'
-                                                        }`}>
-                                                        {variante.Stock}
-                                                    </span>
-                                                </td>
-                                                <td className="text-center">
-                                                    <span className={`badge ${variante.Estado ? 'bg-success' : 'bg-secondary'
-                                                        }`}>
-                                                        {variante.Estado ? 'Disponible' : 'No disponible'}
-                                                    </span>
-                                                </td>
-                                                <td className="text-center">
-                                                    <div className="d-flex justify-content-center gap-1">
-                                                        <button
-                                                            className="btn btn-outline-warning btn-sm"
-                                                            onClick={() => handleEditarVariante(index)}
-                                                            title="Editar"
-                                                        >
-                                                            <FaEdit size={12} />
-                                                        </button>
-                                                        <button
-                                                            className="btn btn-outline-danger btn-sm"
-                                                            onClick={() => handleEliminarVariante(index)}
-                                                            title="Eliminar"
-                                                        >
-                                                            <FaTrash size={12} />
-                                                        </button>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-
-                        {/* Botones finales */}
-                        <div className="d-flex justify-content-end gap-2">
-                            <button
-                                type="button"
-                                className="btn btn-secondary"
-                                onClick={handleVolver}
-                                disabled={cargando}
-                            >
-                                {modoEdicion ? "Cancelar" : "Volver"}
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-primary"
-                                onClick={handleGuardarVariantes}
-                                disabled={cargando}
-                            >
-                                {cargando ? (
-                                    <>
-                                        <span className="spinner-border spinner-border-sm me-2"></span>
-                                        Guardando...
-                                    </>
+                                {variantes.length === 0 ? (
+                                    <div className="alert alert-info">
+                                        No hay variantes. Agrega al menos una combinación de color, talla y tela.
+                                    </div>
                                 ) : (
-                                    <>
-                                        <FaCheck className="me-2" />
-                                        {modoEdicion ? "Guardar Cambios" : "Finalizar"}
-                                    </>
+                                    <div className="table-responsive mb-4">
+                                        <table className="table table-sm table-bordered">
+                                            <thead className="table-light">
+                                                <tr>
+                                                    <th>Color</th>
+                                                    <th>Talla</th>
+                                                    <th>Tela</th>
+                                                    <th>Precio Total</th>
+                                                    <th className="text-center">Stock</th>
+                                                    <th className="text-center">Estado</th>
+                                                    <th className="text-center">Acciones</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {variantes.map((variante, index) => (
+                                                    <tr key={index}>
+                                                        <td>{variante.nombreColor}</td>
+                                                        <td>{variante.nombreTalla}</td>
+                                                        <td>
+                                                            <span className={`badge ${variante.TelaID ? 'bg-info' : 'bg-secondary'}`}>
+                                                                {variante.nombreTela}
+                                                            </span>
+                                                        </td>
+                                                        <td className="text-success fw-medium">
+                                                            ${calcularPrecioTotal(variante.TallaID, variante.TelaID).toLocaleString()}
+                                                            <br />
+                                                            <small className="text-muted">
+                                                                (Base: ${parseFloat(productoCreado.PrecioBase || 0).toLocaleString()} +
+                                                                Talla: ${parseFloat(variante.precioTalla || obtenerPrecioTalla(variante.TallaID)).toLocaleString()} +
+                                                                Tela: ${parseFloat(variante.precioTela || obtenerPrecioTela(variante.TelaID)).toLocaleString()})
+                                                            </small>
+                                                        </td>
+                                                        <td className="text-center">
+                                                            <span className={`badge ${variante.Stock > 10 ? 'bg-success' :
+                                                                variante.Stock > 0 ? 'bg-warning text-dark' :
+                                                                    'bg-danger'
+                                                                }`}>
+                                                                {variante.Stock}
+                                                            </span>
+                                                        </td>
+                                                        <td className="text-center">
+                                                            <span className={`badge ${variante.Estado ? 'bg-success' : 'bg-secondary'
+                                                                }`}>
+                                                                {variante.Estado ? 'Disponible' : 'No disponible'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="text-center">
+                                                            <div className="d-flex justify-content-center gap-1">
+                                                                <button
+                                                                    className="btn btn-outline-warning btn-sm"
+                                                                    onClick={() => handleEditarVariante(index)}
+                                                                    title="Editar"
+                                                                >
+                                                                    <FaEdit size={12} />
+                                                                </button>
+                                                                <button
+                                                                    className="btn btn-outline-danger btn-sm"
+                                                                    onClick={() => handleEliminarVariante(index)}
+                                                                    title="Eliminar"
+                                                                >
+                                                                    <FaTrash size={12} />
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
                                 )}
-                            </button>
-                        </div>
+
+                                {/* Botones finales */}
+                                <div className="d-flex justify-content-end gap-2">
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        onClick={handleVolver}
+                                        disabled={cargando}
+                                    >
+                                        {modoEdicion ? "Cancelar" : "Volver"}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-primary"
+                                        onClick={handleGuardarVariantes}
+                                        disabled={cargando}
+                                    >
+                                        {cargando ? (
+                                            <>
+                                                <span className="spinner-border spinner-border-sm me-2"></span>
+                                                Guardando...
+                                            </>
+                                        ) : (
+                                            <>
+                                                <FaCheck className="me-2" />
+                                                {modoEdicion ? "Guardar Cambios" : "Finalizar"}
+                                            </>
+                                        )}
+                                    </button>
+                                </div>
+                            </>
+                        )}
                     </div>
                 </div>
             )}
